@@ -1,6 +1,6 @@
 # Frozen sentiment repair operations
 
-The dedicated `sentiment-repair.yml` workflow repairs sentiment odds from a frozen live archive. It does not crawl, summarize, rejudge inclusion, or run Gemini. Normal generation remains a separate workflow. Use the owning [GitHub issue #14](https://github.com/oliverames/cerulean-news/issues/14) and [Linear AME-39](https://linear.app/ames-consulting/issue/AME-39) to track unfinished sentiment work.
+The dedicated `sentiment-repair.yml` workflow repairs sentiment odds from a frozen live archive. It does not crawl, summarize, rejudge inclusion, or run Gemini. Normal generation remains a separate workflow. Use the owning [GitHub issue #14](https://github.com/oliverames/cerulean-news/issues/14) to track unfinished sentiment work.
 
 ## Standard modes
 

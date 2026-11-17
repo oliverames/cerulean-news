@@ -1,6 +1,6 @@
 # Frozen Jev repair closeout — October 8, 2026
 
-Tracked in [GitHub #14](https://github.com/oliverames/cerulean-news/issues/14) and [Linear AME-39](https://linear.app/ames-consulting/issue/AME-39).
+Tracked in [GitHub #14](https://github.com/oliverames/cerulean-news/issues/14).
 
 ## Verified outcome
 

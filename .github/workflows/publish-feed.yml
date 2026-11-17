@@ -329,11 +329,3 @@ jobs:
 
       - name: Read back all published generated files
         run: node scripts/verify-sentiment-readback.js
-
-  linear-release:
-    needs: [build]
-    uses: ./.github/workflows/linear-release.yml
-    with:
-      source_sha: ${{ github.sha }}
-      dry_run: false
-    secrets: inherit

@@ -1,6 +1,6 @@
 # Saved sentiment preservation and changed-context articles
 
-Tracked in [GitHub #14](https://github.com/oliverames/cerulean-news/issues/14) and [Linear AME-39](https://linear.app/ames-consulting/issue/AME-39).
+Tracked in [GitHub #14](https://github.com/oliverames/cerulean-news/issues/14).
 
 The scheduled publication [37832374065](https://github.com/oliverames/cerulean-news/actions/runs/37832374065) removed 94 saved cache entries and changed numeric scores for 45 repaired articles. [PR #30](https://github.com/oliverames/cerulean-news/pull/30) preserves tracker outlet provenance, keeps valid historical cache answers, gates sentiment reuse by the exact request hash, and prevents an inclusion-only answer or fresh primary response from erasing protected sentiment. Source and live-publication guards reject stale publication work.
 

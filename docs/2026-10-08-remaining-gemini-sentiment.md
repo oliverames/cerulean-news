@@ -1,6 +1,6 @@
 # Remaining Gemini sentiment articles — October 8, 2026
 
-Tracked in [GitHub #14](https://github.com/oliverames/cerulean-news/issues/14) and [Linear AME-39](https://linear.app/ames-consulting/issue/AME-39).
+Tracked in [GitHub #14](https://github.com/oliverames/cerulean-news/issues/14).
 
 The current archive has 264 eligible brand press articles; 196 lack the current Gemini sentiment rubric stamp, `2026-09-24`. This is separate from the frozen Jev repair. A missing rubric stamp does not mean a story has no numeric score. Gemini was not run during the preservation repair.
 
