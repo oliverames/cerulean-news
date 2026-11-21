@@ -14,6 +14,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { sentryOptions } from "../worker/sentry.js";
 import { handleTeamRequest, teamHousekeeping } from "./team.js";
+import { withD1Retry } from "./d1-retry.js";
 
 export const LISTS = Object.freeze({
   digest: {
@@ -1283,10 +1284,14 @@ function defaultLog(level, message, fields = {}) {
 }
 
 export function makeContext(env, overrides = {}) {
-  return {
+  const ctx = {
     env,
     cfg: settings(env),
-    db: env.DB,
+    // Retries D1 overload errors with back-off; see d1-retry.js.
+    db: withD1Retry(env.DB, {
+      onRetry: ({ attempt, delayMs, error }) =>
+        ctx.log("warn", "D1 overloaded, retrying", { attempt, delayMs, error: String(error?.message ?? error) }),
+    }),
     email: env.EMAIL,
     secret: env.MAIL_SIGNING_SECRET,
     fetch: (...args) => globalThis.fetch(...args),
@@ -1297,6 +1302,7 @@ export function makeContext(env, overrides = {}) {
     defer: null,
     ...overrides,
   };
+  return ctx;
 }
 
 // Wrapped for Sentry; see ../worker/sentry.js for what an event may and may not contain.
