@@ -22,8 +22,7 @@ everything else directly. `src/egress.js` decides; it is inert unless
 - `GET /decode?url=...` resolves a Google News article link to the publisher's
   URL. Those links are opaque base64 that only Google can resolve, and the
   decoder library makes two further calls to news.google.com with no way to
-  redirect them. Running the decode here was worth more than the feeds alone:
-  with it, a run went from 10.4 minutes to 2.5.
+  redirect them.
 
 ## What it is not
 
@@ -33,8 +32,6 @@ at a time and each hop must pass the same checks. The allowlist is what stops
 it becoming a route into the home network.
 
 ## Deploy on home-server
-
-Docker first, per the exposure policy in `mac:home-server-ops`.
 
 ```bash
 ssh home-server 'mkdir -p ~/docker/cerulean-fetch-relay'
@@ -53,9 +50,7 @@ ssh home-server 'cd ~/docker/cerulean-fetch-relay \
   && sleep 3 && curl -fsS http://127.0.0.1:8790/health'
 ```
 
-Note `docker` is not on the default SSH PATH; use `/usr/local/bin/docker`. If
-the build fails on the credential helper, that is the known Keychain-over-SSH
-problem documented in the home-server skill.
+`docker` is not on the default SSH PATH; use `/usr/local/bin/docker`.
 
 ## Expose it through the amesvt tunnel
 
@@ -90,8 +85,7 @@ curl -s https://cerulean-news.oliverames.workers.dev/feed-audit.json \
   | jq '[.sources[] | select(.ok != true)] | length'
 ```
 
-That count was 38 with the relay absent and should fall to roughly 2 with it
-in place (MyNBC5 returns 451 independently).
+MyNBC5 returns 451 independently of the relay.
 
 ## If home-server is down
 

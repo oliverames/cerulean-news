@@ -56,7 +56,7 @@ The generator writes:
 | Reader | `site/index.html` | Text-only browser with search and paging |
 | Storylines | `site/storylines.json` | Weekly volume, brand sentiment, and stories for each tracked storyline |
 
-The live reader is published at [cerulean.news](https://cerulean.news/), with shortcuts at [/sentiment](https://cerulean.news/sentiment), [/rss](https://cerulean.news/rss), and [/json](https://cerulean.news/json). The old oliverames.github.io/vt-news-rss-bcbs address redirects there.
+The live reader is published at [cerulean.news](https://cerulean.news/), with shortcuts at [/sentiment](https://cerulean.news/sentiment), [/rss](https://cerulean.news/rss), and [/json](https://cerulean.news/json).
 
 ## What It Watches
 
@@ -65,32 +65,17 @@ The default source list combines Vermont outlets, official Blue Cross and health
 | Category | Coverage | Notes |
 | --- | --- | --- |
 | Vermont news outlets | WCAX, VTDigger, Vermont Public, Seven Days, MyNBC5, MyChamplainValley, Burlington Free Press, The Rake Vermont, Poultney Journal, Magic 96.7, The Vermont Cynic, Addison Independent, Valley News, Caledonian-Record, The Chronicle/Barton Chronicle, The Commons, The Bridge, Community News Service, Waterbury Roundabout, and more | RSS, Atom, first-party sitemaps, outlet search feeds, or site-scoped Google News depending on what each outlet exposes; blocked primary feeds can fall back to site-scoped Google News |
-| State health agencies and officials | Green Mountain Care Board, Department of Financial Regulation, Department of Vermont Health Access, Vermont Health Connect, Department of Health, Agency of Human Services, Department of Mental Health, DAIL, Governor, Attorney General, Joint Fiscal Office, Office of the Health Care Advocate | Their own RSS feeds, except the Joint Fiscal Office, which is a site-scoped Google News search. Added 2026-09-28 |
+| State health agencies and officials | Green Mountain Care Board, Department of Financial Regulation, Department of Vermont Health Access, Vermont Health Connect, Department of Health, Agency of Human Services, Department of Mental Health, DAIL, Governor, Attorney General, Joint Fiscal Office, Office of the Health Care Advocate | Their own RSS feeds, except the Joint Fiscal Office, which is a site-scoped Google News search |
 | Hospitals and health organizations | Northwestern Medical Center, NVRH, Copley, Gifford, Springfield, Grace Cottage, Brattleboro Memorial, Brattleboro Retreat, Rutland Regional, SVMC, North Country Hospital, White River Junction VA, Dartmouth Health, UVM News, Vermont Medical Society, Vermont Care Partners | WordPress feeds where they work; site-scoped Google News where a site refuses direct fetches or has no feed. Rarely updated sites use a 90-day window |
 | Other Vermont and neighboring outlets | Compass Vermont, Vermont Political Observer, Public Assets Institute, Daybreak, WVMT, WDEV, ORCA Media, Vermont Chamber of Commerce; New Hampshire Public Radio, WMUR, NEWS10 ABC, The Keene Sentinel, Press-Republican, WAMC, and The Berkshire Eagle | Neighboring outlets are searched with Vermont in the query |
 | Official pages | UVM Health Newsroom, BCBSA Association News | Public listing pages are parsed because normal RSS feeds are not available. The site does not request anything from bluecrossvt.org (policy in `src/politeness.js`) |
 | Curated backfill | A hand-kept clip log, read from `data/media-tracker-seed.json` | The file is not committed: the workflow materializes it from the `MEDIA_TRACKER_SEED_B64` secret (gzip + base64), and a local run needs a copy on disk. Re-emitted every run so the archive self-heals. Most of the list predates this crawler or sits behind outlets that block us, so no crawl can recover it |
-| Search feeds | Blue Cross VT brand searches (site-, phrase-, Boolean-, and full-name-scoped), Vermont health searches, MVP Health Care and UVM Health searches, health insurance search, single-site health searches for NYT, the Washington Post, WSJ, AP, Axios, NBC News, and Becker's Payer Issues, outlet fallbacks | Google News degrades long OR queries, so each brand search is split into small homogeneous chunks, and the national searches are one site each (the long OR versions returned mostly off-topic results on 2026-09-24); search feeds are capped and bounded to avoid turning the reader into generic health news |
+| Search feeds | Blue Cross VT brand searches (site-, phrase-, Boolean-, and full-name-scoped), Vermont health searches, MVP Health Care and UVM Health searches, health insurance search, single-site health searches for NYT, the Washington Post, WSJ, AP, Axios, NBC News, and Becker's Payer Issues, outlet fallbacks | Google News degrades long OR queries, so each brand search is split into small homogeneous chunks, and the national searches are one site each; search feeds are capped and bounded to avoid turning the reader into generic health news |
 | National health feeds | ABC Health, CBS Health, CNN Health, STAT, Fierce Healthcare, Healthcare Dive, KFF Health News, The Hill, NPR Health | Broad national items are filtered unless they have a payer, policy, coverage, or regional angle |
 | Payer trade press | Becker's Payer Issues, Becker's Hospital Review, Becker's ASC Review, Modern Healthcare, Health Payer Specialist | These entries use Google News searches naming Blue Cross VT explicitly rather than direct publisher feeds. Scoping to "Vermont" alone was measurably too loose. Health Payer Specialist is barely indexed and normally returns nothing |
 | Social surfaces | Public Facebook pages for selected Vermont outlets | Parked by default; set `ENABLE_SOCIAL_SOURCES=true` for a deliberate one-off Facebook collection run |
 
-Direct Blue Cross VT mentions are kept indefinitely, and so are stories that match the MVP Health Care or UVM Health terms (`INDEFINITE_RETENTION_LABELS` in `src/matching.js`), because share of voice charts all three from January 2026. Other stories use the default 92-day archive window. The other archive rules still apply to the two labeled sets. (The 2026 backfill search that covered Jan. 1 through June 13, 2026 has been retired; its items remain in the archive.)
-
-#### One-off MVP and UVM Health backfill
-
-Two Google News searches, "Google News MVP Health Care Search" (Vermont-scoped, because MVP also operates in New York) and "Google News UVM Health Search", fill the 2026 history for those two organizations. Each keeps at most 100 items per window, so a single January-to-July sweep would lose most of it. Dispatch the publish workflow once per month, from Actions, with `backfill_after` and `backfill_before` set to these pairs (`backfill_before` is exclusive):
-
-| Run | `backfill_after` | `backfill_before` |
-| --- | --- | --- |
-| 1 | 2026-01-01 | 2026-02-01 |
-| 2 | 2026-02-01 | 2026-03-01 |
-| 3 | 2026-03-01 | 2026-04-01 |
-| 4 | 2026-04-01 | 2026-05-01 |
-| 5 | 2026-05-01 | 2026-06-01 |
-| 6 | 2026-06-01 | 2026-07-01 |
-
-A backfill run swaps every Google News search's rolling window for those dates, so it also revisits the other search feeds. The retention filter runs before Gemini summaries and Jev, so only stories the archive keeps reach them. Backfilled MVP and UVM Health stories are kept, so they do reach Gemini and Jev. Per-run caps (100 Gemini items and 25 Jev items by default) leave any remainder for later scheduled runs.
+Direct Blue Cross VT mentions are kept indefinitely, and so are stories that match the MVP Health Care or UVM Health terms (`INDEFINITE_RETENTION_LABELS` in `src/matching.js`), because share of voice charts all three from January 2026. Other stories use the default 92-day archive window. The other archive rules still apply to the two labeled sets.
 
 ### Sections
 
@@ -107,8 +92,7 @@ matches `bcbs.com` association pages ("Transplant Static List") and other Blues
 plans, so it must be corroborated by Vermont: a Vermont-specific brand term, a
 Vermont outlet, or Vermont in the text. `itemCategory` is applied at both
 enrichment and publishing, so an item classified under an older rule is
-corrected in place rather than left misfiled in the archive. Applying it moved
-88 `bcbs.com` pages out of Blue Cross VT.
+corrected in place rather than left misfiled in the archive.
 
 Every article in the media tracker is Blue Cross VT by definition, whatever
 terms the seed can see: roughly 40% of the list names us only in the article
@@ -166,9 +150,9 @@ The relevance gate then removes common false positives:
 
 ## Reader Experience
 
-The reader is a static HTML page that loads `feed.json` in the browser. It shows the newest 25 stories first, supports simple search, and keeps comments hidden behind a per-story button. The section filter UI is switched off (since 2026-09-03; the markup and script remain), so the reader always shows the default selection: every news category, with the insurer's own posts and social items excluded.
+The reader is a static HTML page that loads `feed.json` in the browser. It shows the newest 25 stories first, supports simple search, and keeps comments hidden behind a per-story button. The section filter UI is switched off (the markup and script remain), so the reader always shows the default selection: every news category, with the insurer's own posts and social items excluded.
 
-The reader and trends pages carry a password gate again, restored on 2026-09-28 at Oliver's request. It is a presentation gate, not access control. The check runs in the browser, `site/gate.js` holds only the password's SHA-256 hash, and `feed.json`, `feed.rss`, and the audit feed stay public by choice. A page opts in with `gate.css`, a one-line early check in `<head>`, and `gate.js` at the start of `<body>`. Pages that must stay open, such as email signup, leave it out. A returning visitor is remembered in `localStorage`.
+The reader and trends pages carry a password gate. It is a presentation gate, not access control. The check runs in the browser, `site/gate.js` holds only the password's SHA-256 hash, and `feed.json`, `feed.rss`, and the audit feed stay public by choice. A page opts in with `gate.css`, a one-line early check in `<head>`, and `gate.js` at the start of `<body>`. Pages that must stay open, such as email signup, leave it out. A returning visitor is remembered in `localStorage`.
 
 Each story can include:
 
@@ -192,7 +176,7 @@ The browser does not recrawl sources. GitHub Actions does the collection and dep
 
 ### Spokesperson quotes
 
-`src/quotes.js` flags Blue Cross VT coverage that quotes the insurer's staff. `data/spokespeople.json` lists each person as `name`, `aliases`, `title`, and optional `since` and `until` dates (`YYYY-MM-DD`, inclusive). Add someone only after they have been quoted in press coverage, and keep at least two article links as evidence in the commit message. A story counts only when a listed name sits beside attribution language in its snippet, feed description, or publisher preview, or in the article body read during enrichment. Attribution means "said", "told", "according to", "spokesperson", or a closing quote mark directly before the name. A bare mention such as "Beth Roberts took over on Saturday" is not a quote, and neither is model-written summary text.
+`src/quotes.js` flags Blue Cross VT coverage that quotes the insurer's staff. `data/spokespeople.json` lists each person as `name`, `aliases`, `title`, and optional `since` and `until` dates (`YYYY-MM-DD`, inclusive). A story counts only when a listed name sits beside attribution language in its snippet, feed description, or publisher preview, or in the article body read during enrichment. Attribution means "said", "told", "according to", "spokesperson", or a closing quote mark directly before the name. A bare mention such as "Beth Roberts took over on Saturday" is not a quote, and neither is model-written summary text.
 
 Collisions with common names are handled three ways. A last name alone counts only after the full name has appeared in the same text. A name tied to another organization ("Mayor Beth Roberts", "Beth Roberts, a nurse at UVM") is skipped. A person with `since` or `until` is matched only on stories published inside that window, and an undated story cannot match a dated role.
 
@@ -212,7 +196,7 @@ Every run drafts the communications team's daily clip email. `src/digest.js` exp
 
 The reader builds its list in the browser from a `feed.json` of several megabytes, so a crawler or a visitor without JavaScript would otherwise see only "Loading stories". `src/prerender.js` writes the newest 25 stories into `site/index.html` at generation time, between `<!-- prerender:start -->` and `<!-- prerender:end -->` inside the story list, along with a JSON-LD `ItemList` of the same stories between `<!-- prerender-jsonld:start -->` and `<!-- prerender-jsonld:end -->` in the head. It uses the reader's default view (every news section, the insurer's own posts and social items left out, reports of one event collapsed under the newest) and the reader's markup and classes. Every feed value is HTML-escaped. Comments are not prerendered. The reader's script replaces the list once the feed loads and keeps the prerendered stories on screen until then.
 
-The committed page keeps both marker pairs empty, and a test enforces that. Running `npm run generate` locally rewrites the pair in your working copy of `site/index.html`, so do not commit that change. Running the prerender again replaces the block. Static-only deploys skip generation, so the workflow runs `node src/prerender.js` on the live `feed.json` it reuses. To prerender by hand, run `node src/prerender.js site/index.html site/feed.json`.
+The committed page keeps both marker pairs empty, and a test enforces that. Running `npm run generate` locally rewrites the pair in your working copy of `site/index.html`. Running the prerender again replaces the block. Static-only deploys skip generation, so the workflow runs `node src/prerender.js` on the live `feed.json` it reuses. To prerender by hand, run `node src/prerender.js site/index.html site/feed.json`.
 
 The share image for link previews is `site/share-card.png`, 1200 by 630 pixels, rendered from `site/share-card.html` with `NODE_PATH=$(npm root -g) node scripts/render-share-card.mjs` (needs Playwright with Chromium, which is not a project dependency). The template is kept out of the Worker bundle by `site/.assetsignore` and marked `noindex`, since a Pages deploy still serves it.
 
@@ -222,7 +206,6 @@ Press coverage that names Blue Cross VT carries a sentiment score on a
 five-point scale: `positive`, `neutral to positive`, `neutral`,
 `neutral to negative`, `negative`. The scale and the judging rules come from
 the communications team's own media tracker, where 155 clips are hand-scored.
-See `docs/2026-08-27-media-tracker-coverage.md` for the audit that derived them.
 
 Four rules travel in the Gemini prompt, taken from the rationale the tracker
 records alongside its scores:
@@ -247,13 +230,7 @@ are excluded:
 - Stories about a *different* Blues plan. The matcher accepts a bare
   "Blue Cross", which is right for surfacing a story but too loose to score, so
   a bare match must be corroborated by Vermont: a Vermont-specific brand term,
-  a Vermont outlet, or Vermont in the text. Without this the generator scored a
-  BCBS Massachusetts story and a generic "new Blue Cross CEO" piece.
-
-Of 1,566 published items on 2026-08-27, 1,369 never name us and 197 do; of
-those 197, 86 are bcbs.com association pages and 39 are our own posts, leaving
-62 pieces of actual press coverage to score. A low scored count is a measure of
-how much coverage exists, not of a scoring backlog.
+  a Vermont outlet, or Vermont in the text.
 
 Items in that coverage set carry `sentimentEligible: true` in the JSON feed,
 so the trends page can count a story the hour it arrives, before it is scored.
@@ -295,7 +272,7 @@ Alerted keys live in `crawlState.brandAlerts` in `feed-audit.json`, hashed and b
 
 The trends page ends with a "Share of voice" section. It compares monthly press mentions of Blue Cross VT, MVP Health Care, and UVM Health, and each one's share of the combined total. The browser computes it from `feed.json`, and the counting lives in `site/share-of-voice.js` so the tests load the same code. Matched terms credit each organization. Blue Cross VT is the brand category, and the other two are stories carrying the `MVP Health Care` or `UVM Health` label. One story can count for several, so a share divides by combined mentions rather than by stories. Only relevant press counts. The insurer's own site, association pages, and social items are left out, as in the sentiment coverage set. Sentiment is scored only for Blue Cross VT, so none is shown for the others. The range and outlet filters apply, and every chart has a table.
 
-Two limits shape the numbers. Topic terms match feed text, but the `MVP Health Care` and `UVM Health` labels are also matched against the article body wherever enrichment already reads it, so a rate-review story that names MVP only in its body now counts. Stories archived before that change carry no body match until a `rebuild_brand_excerpts` run re-reads them, so both may still be understated against Blue Cross VT. MVP Health Care and UVM Health stories are kept indefinitely like Blue Cross VT's, and the charts start at January 2026 (`SHARE_OF_VOICE_START`). Coverage before July 2026 for those two comes from the Google News backfill above, so it is thinner than a full crawl would give, and a month the backfill has not reached shows as zero.
+Two limits shape the numbers. Topic terms match feed text, but the `MVP Health Care` and `UVM Health` labels are also matched against the article body wherever enrichment already reads it, so a rate-review story that names MVP only in its body counts. Stories archived before body matching carry no body match until a `rebuild_brand_excerpts` run re-reads them, so both may still be understated against Blue Cross VT. MVP Health Care and UVM Health stories are kept indefinitely like Blue Cross VT's, and the charts start at January 2026 (`SHARE_OF_VOICE_START`). Coverage before July 2026 for those two comes from a Google News backfill, so it is thinner than a full crawl would give, and a month the backfill has not reached shows as zero.
 
 ## Monthly report
 
@@ -383,15 +360,13 @@ The [storylines page](https://cerulean.news/storylines) follows ongoing subjects
 
 ### Jev article evaluation
 
-For a frozen sentiment-only repair, use the [dedicated repair workflow and recovery rules](docs/sentiment-repair-operations.md). Its checkpoints, errors and queue counts are separate from normal feed generation and Gemini archive rescoring.
+Changing `JEV_RELEVANCE` back to `shadow` stops further changes but does not undo earlier applied decisions. The audit preserves each touched article's original judgment in `jevBaseline` for targeted restoration.
 
-Changing `JEV_RELEVANCE` back to `shadow` stops further changes but does not undo earlier applied decisions. The audit preserves each touched article's original judgment in `jevBaseline` for targeted restoration. Do not replace the entire archive, which would discard later arrivals.
-
-The human reference library is supplied with every new evaluation. Jev does not retain customer-specific model training. The profile (`editorial-examples-v2`) draws on every row of the private seed: tracker clips and clip-email rows as inclusions (1,567 on 2026-09-28), 68 unambiguous sentiment labels, and 20 exclusions from Oliver's editorial review (17 from the 2026-09-24 Label Desk, 3 added on 2026-09-28). Each excluded article is dropped outright, with the reason "Excluded by editorial review," and Jev never re-judges it. An article cannot learn from its own label, since it is removed from its own references. The exclusions also serve as references for other articles. They are committed only as URL hashes. Their headlines and excerpts come from the archive, so one stops being offered when its article leaves the archive. Each request retrieves up to eight inclusion examples, two of them reserved for the closest exclusions, and 16 sentiment examples. Selection checks brand coverage, regional health care, and national health news independently, then takes the strongest of the three. The regional and national questions carry the same `INCLUSION_PRIORITIES` and `INCLUSION_RULES` as Gemini, because those scope answers, not the `include` answer, decide inclusion ([#15](https://github.com/oliverames/cerulean-news/issues/15)). Word overlap selects reference context, while Jev judges editorial meaning.
+The human reference library is supplied with every new evaluation. Jev does not retain customer-specific model training. The profile (`editorial-examples-v2`) draws on every row of the private seed: tracker clips and clip-email rows as inclusions, 68 unambiguous sentiment labels, and 20 exclusions from Oliver's editorial review. Each excluded article is dropped outright, with the reason "Excluded by editorial review," and Jev never re-judges it. An article cannot learn from its own label, since it is removed from its own references. The exclusions also serve as references for other articles. They are committed only as URL hashes. Their headlines and excerpts come from the archive, so one stops being offered when its article leaves the archive. Each request retrieves up to eight inclusion examples, two of them reserved for the closest exclusions, and 16 sentiment examples. Selection checks brand coverage, regional health care, and national health news independently, then takes the strongest of the three. The regional and national questions carry the same `INCLUSION_PRIORITIES` and `INCLUSION_RULES` as Gemini, because those scope answers, not the `include` answer, decide inclusion ([#15](https://github.com/oliverames/cerulean-news/issues/15)). Word overlap selects reference context, while Jev judges editorial meaning.
 
 The versioned profile reserves evaluation groups and excludes known conflicting sentiment labels. It removes the candidate itself and known same-story examples before retrieval. Raw articles and labels remain in the existing private tracker input. Future articles receive this guidance automatically. New human feedback enters when the private seed is updated, rather than from recycling model judgments. Missing references preserve existing decisions and produce an explicit audit status.
 
-Oliver approved live Jev selection and confident sentiment for newly discovered articles on September 21, 2026. The Actions publisher uses `enforce` with a fixed first-discovery boundary, preserving historical decisions. Live calls require the `TYPESAFE_API_KEY` Actions secret. Jev evaluates article inclusion, local relevance, and sentiment toward Blue Cross VT after Gemini creates summaries and its baseline judgments. Shadow mode records the comparison and leaves the published decisions unchanged. Set the repository variable `JEV_RELEVANCE=off` to pause it. [Issue #8](https://github.com/oliverames/cerulean-news/issues/8) tracks prospective quality review. The small reserved comparison improves, while sentiment coverage and editorial rejection labels remain limited. Uncertain or failed judgments retain the existing result. See the [human alignment results](docs/2026-09-21-jev-human-alignment.md), [earlier full evaluation](docs/2026-09-21-jev-full-archive-evaluation.md) and [initial integration review](docs/2026-09-21-jev-evaluation-review.md).
+The Actions publisher uses `enforce` with a fixed first-discovery boundary, preserving historical decisions. Live calls require the `TYPESAFE_API_KEY` Actions secret. Jev evaluates article inclusion, local relevance, and sentiment toward Blue Cross VT after Gemini creates summaries and its baseline judgments. Shadow mode records the comparison and leaves the published decisions unchanged. Set the repository variable `JEV_RELEVANCE=off` to pause it. Uncertain or failed judgments retain the existing result.
 
 `src/jev-relevance.js` calls the [official TypeSafe API](https://docs.typesafe.ai/api) with the `TYPESAFE_API_KEY` secret. It does not require a CLI installation on the runner. The credential's canonical home is 1Password. Local runs are off unless `JEV_RELEVANCE` is set. Aligned enforcement requires a valid `JEV_ENFORCE_AFTER`; an absent or invalid boundary preserves existing decisions. Discovery times persist only in the audit feed. Historical inclusion backlog does not consume the live evaluation quota unless archive re-judging is explicitly enabled; sentiment repairs share the total cap. An explicitly configured `JEV_CLI_PATH` remains available as a fallback when no API key is supplied.
 
@@ -405,9 +380,7 @@ The v2 inclusion question shares the existing Gemini policy: brand coverage, Ver
 
 Successful evaluations are cached in the audit feed's `crawlState.jevCache`. The key is the story part (the request without its reference examples, plus the rubric, model, and alignment versions) and the reference part (the ids of the reference examples the request carries, in order, with the label each list shows: include for the inclusion list, sentiment for the sentiment list). A changed title, excerpt, outlet, matched term, rubric, or model still misses, and so does a changed example label or a different set of examples. Reworded example text does not. Each entry also keeps a short story key so a later miss can be classified. Cached answers are reapplied after summaries, and the default 25-call cap advances to unevaluated articles. The cache retains typed signals only, and entries for departed candidates are pruned. Reader JSON and RSS do not contain the cache.
 
-The excerpt and outlet of a reference example come from the archive copy of its URL, so they moved between runs and changed what Jev saw ([#21](https://github.com/oliverames/cerulean-news/issues/21)). Each example's excerpt and outlet are now frozen the first time they are non-empty, in `crawlState.jevExamples` keyed by example id, and never overwritten. An example whose archive copy leaves keeps its frozen text. The headline of a rejection or team example, which also comes from the archive, is frozen the same way. Retrieval ranks examples by word overlap with that text, so it ranks by the frozen words: identical to before on the first run, and stable after. A seed row's own title and editorial context are not frozen and are not in the key, so editing them in the seed does not invalidate answers already cached.
-
-The first run after this change moves each old entry to its new key where the old whole-request key still matches that run, and drops the rest, which had already gone stale.
+The excerpt and outlet of a reference example come from the archive copy of its URL. Each example's excerpt and outlet are frozen the first time they are non-empty, in `crawlState.jevExamples` keyed by example id, and never overwritten. An example whose archive copy leaves keeps its frozen text. The headline of a rejection or team example, which also comes from the archive, is frozen the same way. Retrieval ranks examples by word overlap with that text, so it ranks by the frozen words: identical to before on the first run, and stable after. A seed row's own title and editorial context are not frozen and are not in the key, so editing them in the seed does not invalidate answers already cached.
 
 `crawlMetrics.jev` and Actions logs report successful calls, failures, cached evaluations, remaining candidates, why each miss missed (`missReferenceChanged` for a story answered before under different references, `missStoryChanged` for a new or edited story, `missUnanswered` for backlog, and `missUnclassified` on the one run that migrates old entries), `keyMigrated`, a short hash of the reference library with its example count (`referenceIdHash`, plus `referenceLiveTextHash` and `referenceFrozenTextHash`, which differ when the archive copies moved), how many examples had `referenceTextChanged` or `referenceTextLost` their live text since it was frozen, and one `Jev cache:` summary line per run. The last run's story keys are kept in `crawlState.jevStories` for that classification. Primary `requested`/`succeeded` counters remain separate from backfills; `sentimentBackfillRequested` and `sentimentBackfillFailed`, alongside the success/pending counts, report odds-repair attempts in the audit and a dedicated log line. These count logical evaluations, not HTTP retries, tokens, or billed dollars. The metrics also count inclusion and sentiment disagreements with the decision each article had before Jev first changed it (`jevBaseline`), so an applied answer is not counted as agreeing with itself. Missing credentials, failed requests, or malformed answers preserve the existing decisions and remain observable. Failed evaluations retry on a future run. TypeSafe overload and rate-limit responses receive one bounded retry, respecting short `Retry-After` delays.
 
@@ -445,7 +418,7 @@ Source cooldowns are automatic when a primary feed has a fallback. HTTP 403 prim
 
 The current policy in `src/politeness.js` sets `noCrawl: true` for `bluecrossvt.org` and its subdomains. The fetcher refuses these URLs before opening a connection, including article links reached through search results. Historical archive entries can remain visible without refreshing their source pages.
 
-The file retains the earlier host pacing and cache configuration, but those settings don't override `noCrawl`. Treat changes to crawling policy, request identity, and access handling as explicit operational decisions.
+The file retains host pacing and cache configuration, but those settings don't override `noCrawl`.
 
 For permitted hosts, the collector spaces requests, honors cache freshness within configured caps, and retains response validators in the audit state. The global freshness cap defaults to one hour. Source cooldowns and bounded retries avoid repeatedly requesting a failing endpoint.
 
@@ -504,7 +477,7 @@ The workflow is deliberately simple:
 
 `worker/` and `proxy/` retain an alternate Cloudflare execution path. The committed publish workflow uses the Node generator and Cloudflare Pages. The alternate Worker uses KV-backed article caching and can route selected fetches through the configured relay.
 
-`src/egress.js` leaves requests unchanged unless `FETCH_PROXY_URL` is set. See the [relay instructions](proxy/README.md) and [Worker configuration](wrangler.toml) for that path. The [archived migration plan](CLOUDFLARE_MIGRATION_PLAN.md) retains the earlier design rationale; the [publish workflow](.github/workflows/publish-feed.yml) defines the current publishing path. Configuration in the repository doesn't establish a running Worker or relay.
+`src/egress.js` leaves requests unchanged unless `FETCH_PROXY_URL` is set. See the [relay instructions](proxy/README.md) and [Worker configuration](wrangler.toml) for that path. The [publish workflow](.github/workflows/publish-feed.yml) defines the publishing path.
 
 Both Workers report errors to Sentry through `@sentry/cloudflare` once the optional `SENTRY_DSN` secret is set, with a `worker` tag naming which one. `worker/sentry.js` keeps events to the error, its stack, and the request method and path; see `mail/README.md` for what it strips.
 
@@ -532,7 +505,7 @@ RSS_ARTICLE_SCAN=false \
 npm run generate
 ```
 
-The publish workflow runs on pushes to `main`, manual dispatches, and a schedule at minutes 17 and 47 of every hour. This is the requested schedule, not a guarantee of observed refresh frequency. Runs are serialized, and each installs dependencies and runs the tests.
+The publish workflow runs on pushes to `main`, manual dispatches, and a schedule at minutes 17 and 47 of every hour. Runs are serialized, and each installs dependencies and runs the tests.
 
 Scheduled and manual runs generate feeds. Static-reader or documentation-only pushes reuse the published feed and deploy the static artifact. The separate mail workflow is dispatch-only. Check Actions and the resulting site's timestamps when verifying a deployment.
 

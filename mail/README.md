@@ -12,7 +12,7 @@ This is a separate Worker, `cerulean-news-mail`, so the parked `worker/` build i
 
 The same Worker also runs team sign-in and the Keep, Drop, and "Sentiment is wrong" votes that feed Jev. That has its own section below, [Team feedback](#team-feedback).
 
-Email Sending is in public beta. It needs the Workers Paid plan and `cerulean.news` onboarded as a sending domain.
+Email Sending needs the Workers Paid plan and `cerulean.news` onboarded as a sending domain.
 
 ## Files
 
@@ -21,7 +21,7 @@ Email Sending is in public beta. It needs the Workers Paid plan and `cerulean.ne
 | `worker.js` | The Worker: endpoints, delivery, cron handlers. Pure functions are exported for tests |
 | `entry.js` | The Worker entry `wrangler.toml` points at. Exports only the default handler, because workerd treats every named export of the entry as an entrypoint |
 | `team.js` | Team sign-in, sessions, votes, and the pipeline export. Imported by `worker.js` |
-| `wrangler.toml` | Name, bindings, route, cron triggers. `database_id` is a marked placeholder |
+| `wrangler.toml` | Name, bindings, route, cron triggers |
 | `migrations/0001_init.sql` | D1 schema for subscriptions |
 | `migrations/0002_team_feedback.sql` | Team members, used sign-in links, and votes |
 | `../site/subscribe.html` | The signup page |
@@ -37,7 +37,7 @@ Email Sending is in public beta. It needs the Workers Paid plan and `cerulean.ne
 
 1. **Upgrade to Workers Paid.** Email Sending and the 250-cron-trigger limit both need it. Cloudflare dashboard, Workers & Pages, Plans.
 2. **Onboard `cerulean.news` in Email Service.** Dashboard, Compute, Email Service, Email Sending, Onboard Domain, pick `cerulean.news`. Cloudflare adds MX, SPF, DKIM, and DMARC records on the `cf-bounce` subdomain and `_dmarc.cerulean.news`. Check first that no other DMARC record exists at `_dmarc.cerulean.news`. Wait for the domain to show as verified, which is usually 5 to 15 minutes. Leave "Drop suppressed recipients" at its default (off) or turn it on, either works (see Suppressions below).
-3. **D1 database.** Done 2026-09-29: `cerulean-news-mail` (ENAM) exists and its id is in `mail/wrangler.toml`. Its tables are created by the deploy workflow's `d1 migrations apply` step, so do not create them by hand. (To recreate it elsewhere: `npx wrangler@4 d1 create cerulean-news-mail`, then put the printed id in `wrangler.toml`. The deploy workflow refuses to run while the placeholder `REPLACE_WITH_D1_DATABASE_ID` is there.)
+3. **D1 database.** `cerulean-news-mail` (ENAM) exists and its id is in `mail/wrangler.toml`. Its tables are created by the deploy workflow's `d1 migrations apply` step. (To recreate it elsewhere: `npx wrangler@4 d1 create cerulean-news-mail`, then put the printed id in `wrangler.toml`. The deploy workflow refuses to run while the placeholder `REPLACE_WITH_D1_DATABASE_ID` is there.)
 4. **Set the `MAIL_SIGNING_SECRET` secret.** 1Password is its canonical home. Generate it once, save it there, then load it into the Worker:
 
    ```bash
@@ -45,7 +45,7 @@ Email Sending is in public beta. It needs the Workers Paid plan and `cerulean.ne
    op read "op://Private/Cerulean News mail signing secret/password" | npx wrangler@4 secret put MAIL_SIGNING_SECRET --name cerulean-news-mail
    ```
 
-   Adjust the vault and item name to match. If the Worker does not exist yet, Wrangler offers to create it, which is fine. **Do not rotate this secret casually.** It signs every link, so a new value breaks every unsubscribe and preferences link in emails already sent. Rotating is only for a suspected leak.
+   Adjust the vault and item name to match. If the Worker does not exist yet, Wrangler offers to create it, which is fine. It signs every link, so a new value breaks every unsubscribe and preferences link in emails already sent.
 5. **Widen the API token.** The existing `CLOUDFLARE_API_TOKEN` GitHub secret needs these permissions in addition to what Pages deploys use:
    - Account: Workers Scripts, Edit
    - Account: D1, Edit
@@ -60,7 +60,7 @@ Email Sending is in public beta. It needs the Workers Paid plan and `cerulean.ne
 
 The Worker fetches these from `https://cerulean.news` when a cron fires. Each is a JSON object. A missing file, a non-200 response, invalid JSON, or a missing field sends nothing and logs the reason (visible in Workers Logs).
 
-Renderers must not add their own unsubscribe link or disclaimer. The Worker appends a personal unsubscribe link, a preferences link, and the required disclaimer to every message, in both the HTML and the plain-text part. Inline styles only in the HTML, since mail clients drop `<style>` blocks unpredictably.
+The Worker appends a personal unsubscribe link, a preferences link, and the disclaimer to every message, in both the HTML and the plain-text part, so renderers leave them out. Inline styles only in the HTML, since mail clients drop `<style>` blocks unpredictably.
 
 ### `/digest.json`
 
@@ -133,7 +133,7 @@ No subscription is needed. The emailed link is the proof of control, and a row i
 
 ### Sign-in
 
-1. The person opens `https://cerulean.news/api/mail/team/signin` and enters their address. The page is small and matches the Worker's other pages. Once this Worker is deployed, the reader's footer shows a plain "Team: Sign in" line to every visitor, deliberately unbranded. Before deployment the line stays hidden, because the link would not resolve.
+1. The person opens `https://cerulean.news/api/mail/team/signin` and enters their address. The page is small and matches the Worker's other pages. The reader's footer shows a plain "Team: Sign in" line to every visitor.
 2. The Worker answers the same way for every well-formed address, whether or not it can sign in. The lookup and the email run after the response, so the timing is alike too. Only a team-domain or admin address is mailed a link.
 3. The link is single use and expires in 15 minutes (`SIGNIN_LINK_MINUTES`). Opening it shows a page with a button, and only the button signs in. Mail scanners open links but never press buttons, so a scanner cannot use one up.
 4. The button sets the session cookie and lands on the reader. The cookie is `__Secure-cerulean_team`, `HttpOnly`, `Secure`, `SameSite=Lax`, scoped to `/api/mail`, and lasts 14 days (`SESSION_DAYS`).
@@ -213,10 +213,6 @@ npx wrangler@4 d1 execute cerulean-news-mail --remote --command "UPDATE team_mem
 ```
 
 Blocking applies to `bcbsvt.com` members. An admin is controlled by the secret. Admins undo any vote on the `/feedback-admin` page.
-
-### Possible future hardening
-
-Cloudflare Turnstile on the sign-in form and passkey accounts are tabled as possible future hardening. Neither is built.
 
 ## Delivery
 
