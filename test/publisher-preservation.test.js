@@ -26,7 +26,6 @@ async function fixture() {
   const target = savedManifest.targets[0];
   const result = { sentiment: "positive", sentimentConfidence: 0.9, sentimentProbabilities: probabilities };
   const checkpoint = { entries: { [target.key]: { status: "succeeded", requestHash: target.requestHash, result } } };
-  // Deliberately reverse property order to reproduce the old hash-order bug.
   audit.crawlState.jevCache[target.key] = { sentimentRequestHash: target.requestHash, ...result, sentimentOnly: true, relevanceScore: null, localAngle: null, include: null,
     rubricVersion: target.rubricVersion, model: "jev-1.13.0", storyKey: target.storyKey };
   await writeFile(auditPath, JSON.stringify(audit));

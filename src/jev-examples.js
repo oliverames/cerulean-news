@@ -1,5 +1,3 @@
-// Private, human-labeled reference material. The seed is materialized by Actions
-// from its existing secret; examples never enter public feed fields or Git.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { cleanText } from "./utils.js";
@@ -56,8 +54,6 @@ export function buildReferenceExamples(seed, items = [], { conflictIds = [], exc
     if (!/^https?:\/\//i.test(url) || !cleanText(row.title || "") || seen.has(id) || excluded.has(id)) return [];
     seen.add(id);
     const archived = byUrl.get(exampleUrl(url));
-    // Seed topic is human-supplied context. Never take an archive's generated
-    // sentiment, inclusion verdict, or rationale as a training label.
     const excerpt = cleanText(archived?.snippet || archived?.description || "").slice(0, 700);
     const sentiment = conflicts.has(id) ? "" : normalizeSentiment(row.trackerSentiment);
     return [{ id, url, title: cleanText(row.title).slice(0, 300),
@@ -69,10 +65,6 @@ export function buildReferenceExamples(seed, items = [], { conflictIds = [], exc
   return [...included, ...buildRejectionExamples(items, { rejectedIds, excludedIds, storyGroupById, seen })];
 }
 
-// Human exclusion decisions, stored in Git only as URL hashes. The headline
-// and excerpt come from the archive copy, so a rejection whose article has
-// left the archive simply stops being offered. A URL the seed also lists as
-// a must-include clip is a conflict, and the inclusion wins.
 export function buildRejectionExamples(items = [], { rejectedIds = [], excludedIds = [], storyGroupById = {}, seen = new Set() } = {}) {
   const wanted = new Set(rejectedIds), excluded = new Set(excludedIds);
   const examples = [];
@@ -102,8 +94,6 @@ export async function loadReferenceExamples(items, { env = process.env, config =
 
 const REJECTION_SLOTS = 2;
 
-// The chosen example rows themselves, so callers can read their ids and labels.
-// selectReferenceExamples below is the request-shaped view of the same choice.
 export function chooseReferenceExamples(item, examples, { task, limit = 16, storyGroupById = {} } = {}) {
   if (!Number.isInteger(limit) || limit < 0 || limit > 200) throw new Error("Example limit must be 0–200");
   const query = terms([item.title, item.snippet, item.description].filter(Boolean).join(" "));
@@ -113,15 +103,10 @@ export function chooseReferenceExamples(item, examples, { task, limit = 16, stor
   const ranked = eligible.map((example) => ({ example, score: overlap(query, terms(`${example.title} ${example.context} ${example.excerpt}`)) }))
     .sort((left, right) => right.score - left.score || left.example.id.localeCompare(right.example.id));
   const chosen = [];
-  // Keep at least one observed example per label when available, then retrieve
-  // relevant cases. Retrieval chooses context; Jev makes the editorial decision.
   if (task === "sentiment") for (const label of SENTIMENT_VALUES) {
     const entry = ranked.find(({ example }) => example.sentiment === label);
     if (entry && chosen.length < limit && !chosen.some((existing) => sameExampleStory(existing, entry.example))) chosen.push(entry.example);
   }
-  // Rejections are few beside more than a thousand inclusions, so ranking
-  // alone would almost never show one. Reserve the closest two, so every
-  // request shows where the team drew the line as well as what it kept.
   if (task === "inclusion") for (const { example } of ranked.filter(({ example }) => example.include === false).slice(0, Math.min(REJECTION_SLOTS, Math.floor(limit / 4)))) {
     if (!chosen.some((existing) => sameExampleStory(existing, example))) chosen.push(example);
   }

@@ -5,8 +5,6 @@ import { buildJsonSummary, buildRss, siteHomeUrl } from "../src/outputs.js";
 
 const SITE = "https://cerulean.news";
 
-// Cloudflare Pages 308s /index.html to / and /trends.html to /trends, so these
-// are the only URLs that should be indexed, linked, and listed.
 const PAGES = [
   { file: "../site/index.html", url: `${SITE}/` },
   { file: "../site/trends.html", url: `${SITE}/trends` },
@@ -74,12 +72,10 @@ test("each page names the 1200 by 630 share image in Open Graph and Twitter tags
 test("the share image is a 1200 by 630 PNG under 150 KB and stays out of the deploy source list", async () => {
   const png = await readFile(new URL("../site/share-card.png", import.meta.url));
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  // IHDR width and height sit at bytes 16 and 20, big-endian.
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
   assert.ok(png.length < 150 * 1024, `share-card.png is ${png.length} bytes`);
 
-  // The template is the source of the PNG, not a page to index or ship.
   const template = await readSite("../site/share-card.html");
   assert.match(template, /<meta name="robots" content="noindex">/);
   assert.match(template, /Cerulean News/);
@@ -134,8 +130,6 @@ test("sitemap lists every indexable page and robots.txt points at it", async () 
 });
 
 test("a top-level 404 page exists so unknown paths are real 404s", async () => {
-  // Without site/404.html, Cloudflare Pages treats the site as a single-page
-  // app and returns the homepage with a 200 for every unknown path.
   const notFound = await readSite("../site/404.html");
   assert.match(notFound, /<meta name="robots" content="noindex">/);
   assert.doesNotMatch(notFound, /<link rel="canonical"/);
@@ -147,7 +141,6 @@ test("_headers keeps pages.dev copies and the audit archive out of search", asyn
   assert.match(headers, /^https:\/\/:project\.pages\.dev\/\*\n\s+X-Robots-Tag: noindex$/m);
   assert.match(headers, /^https:\/\/:version\.:project\.pages\.dev\/\*\n\s+X-Robots-Tag: noindex$/m);
   assert.match(headers, /^\/feed-audit\.json\n\s+X-Robots-Tag: noindex$/m);
-  // A bare /* noindex rule would deindex the custom domain too.
   assert.doesNotMatch(headers, /^\/\*\n\s+X-Robots-Tag: noindex/m);
 });
 

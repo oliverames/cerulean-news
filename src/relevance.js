@@ -1,4 +1,3 @@
-// Deterministic relevance rules and per-item source/access classification.
 import { cleanText } from "./utils.js";
 import { withoutBodyOnly } from "./body-labels.js";
 import {
@@ -39,12 +38,6 @@ const REGIONAL_SIGNAL_PATTERN =
 const NON_NEW_ENGLAND_STATE_PATTERN =
   /\b(?:alabama|alaska|arizona|arkansas|california|colorado|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maryland|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new\s+jersey|new\s+mexico|new\s+york|north\s+carolina|north\s+dakota|ohio|oklahoma|oregon|pennsylvania|south\s+carolina|south\s+dakota|tennessee|texas|utah|virginia|washington|west\s+virginia|wisconsin|wyoming)\b/i;
 
-// Washington, Georgia, and Florida are also Vermont place names (Washington
-// County plus the towns of Washington, Georgia, and Florida). A Vermont
-// outlet using them is usually citing those places, not those states, so
-// they are stripped before the out-of-region state veto tests this text.
-// The veto only gates the VERMONT_SOURCE_NAMES fallback; national outlets
-// are still filtered by the broad-national and low-priority rules.
 const AMBIGUOUS_VT_PLACE_PATTERN = /\b(?:washington|georgia|florida)\b/gi;
 
 const LOCAL_INCIDENT_PATTERN =
@@ -139,10 +132,6 @@ export function itemSourceType(item) {
   return "News";
 }
 
-// The national association's own site is not Vermont press coverage: its
-// pages match only the generic term "Blue Cross" and are things like
-// "Transplant Static List". Excluded from sentiment for the same reason
-// bluecrossvt.org is - it is not somebody reporting on us.
 const BCBSA_HOST_PATTERN = /^https?:\/\/(?:www\.)?bcbs\.com\//i;
 
 const BCBSA_MENTION_PATTERN =
@@ -205,9 +194,6 @@ function isBlueCrossVtMemberResourceItem(item) {
   );
 }
 
-// Google News search feeds carry the search's name, not the publisher's, so
-// 84% of brand items would otherwise report an outlet of "Google News Search".
-// The publisher is recoverable from the resolved link host.
 const OUTLET_NAMES = new Map([
   ["vtdigger.org", "VTDigger"],
   ["vermontbiz.com", "Vermont Business Magazine"],
@@ -247,7 +233,6 @@ const TRACKER_OUTLET_ALIASES = new Map([
 ]);
 
 export function itemOutletName(item) {
-  // The tracker records the outlet by hand, which beats any host lookup.
   if (item.trackerOutlet) {
     const trackerOutlet = cleanText(item.trackerOutlet);
     return (
@@ -261,7 +246,6 @@ export function itemOutletName(item) {
   }
 
   const sourceName = item.sourceName || "";
-  // A named outlet feed is authoritative; a search feed is not.
   if (sourceName && !/^Google News\b/i.test(sourceName)) {
     return sourceName;
   }
@@ -270,12 +254,9 @@ export function itemOutletName(item) {
     return sourceName || "Unknown";
   }
 
-  // Fall back to the bare domain, which reads better than the search name.
   return host.replace(/^(?:www|amp|m)\./, "");
 }
 
-// Recruitment listings name us but are not somebody reporting on us. LinkedIn
-// and Breakroom also host non-listing pages, so those two need a path check.
 const JOB_BOARD_HOST_PATTERN =
   /(?:^|\.)(?:snagajob|jobleads|indeed|ziprecruiter|glassdoor|simplyhired|talent|monster|careerbuilder)\.[a-z.]+$/i;
 const LINKEDIN_HOST_PATTERN = /(?:^|\.)linkedin\.com$/i;
@@ -317,11 +298,6 @@ function isPublisherEditionWrapperItem(item) {
   );
 }
 
-// itemSourceType only recognises Facebook as social, so short-video hosts
-// arrive labelled "News". They are not press and had been scored: two TikTok
-// explainers ("How to Find Insurance Policy Number on Insurance Card") carried
-// scores on 2026-08-27. Excluded from sentiment only; itemSourceType is left
-// alone so these keep their existing place in the reader.
 const SOCIAL_VIDEO_HOST_PATTERN =
   /(?:^|\.)(?:tiktok|youtube|youtu\.be|instagram|threads|x|twitter|reddit)\.[a-z.]+$|^youtu\.be$/i;
 
@@ -329,15 +305,6 @@ export function isSocialVideoItem(item) {
   return SOCIAL_VIDEO_HOST_PATTERN.test(itemHost(item));
 }
 
-// Sentiment must not be scored for another Blues plan. The brand matcher
-// accepts a bare "Blue Cross", which is correct for surfacing a story but too
-// loose to score: on 2026-08-27 it had scored a BCBS Massachusetts story
-// (gazettenet.com, "Blue Cross, Cooley Dickinson assure Medicare Advantage
-// patients") and a generic "new Blue Cross CEO" piece in Modern Healthcare.
-// A bare "Blue Cross" match therefore has to be corroborated by Vermont.
-//
-// Deliberately narrower than REGIONAL_SIGNAL_PATTERN, which counts all of New
-// England and so would have let the Massachusetts story through.
 const VERMONT_SPECIFIC_BRAND_LABELS = new Set([
   "BCBSVT",
   "BCBS of Vermont",
@@ -381,9 +348,6 @@ const VERMONT_OUTLET_HOSTS = new Set([
 ]);
 
 export function namesBlueCrossVermont(item) {
-  // The media tracker is a hand-kept list of coverage of us; its provenance is
-  // a stronger signal than any text test could be. Clips from the clip
-  // email's Vermont section are not brand coverage and take the text test.
   if (item.fromMediaTracker && item.trackerSection !== "vermont") {
     return true;
   }
@@ -413,16 +377,6 @@ export function namesBlueCrossVermont(item) {
   return VERMONT_TEXT_PATTERN.test(evidence);
 }
 
-// The reader's sections mean exactly this:
-//   Blue Cross VT   - the story mentions us
-//   VT Health Care  - Vermont health news that does not mention us
-//   BlueCrossVT.org - our own site (decided by itemSourceType, not here)
-//
-// A brand term alone is not enough for the first. A bare "Blue Cross" also
-// matches bcbs.com association pages ("Transplant Static List") and other
-// Blues plans, which inflated the section with stories that never mention us.
-// Applied at both enrichment and publishing so an item classified under an
-// older rule is corrected rather than left misfiled in the archive.
 export function itemCategory(item) {
   const matchedTerms = canonicalizeMatchedTerms(item.matchedTerms || []);
   if (item.fromMediaTracker) {
@@ -481,11 +435,6 @@ function hasRegionalSignal(item, text) {
   );
 }
 
-// Reader sections, matching the headings of the communications team's daily
-// clip email. Brand coverage keeps its own section; everything else is split
-// on the same Vermont/New England signal the relevance rules use. The title's
-// trailing " - Publisher" is dropped first, so a Vermont paper's name on a
-// syndicated national story does not make the story local.
 export const SECTION_BRAND = "Blue Cross VT News";
 export const SECTION_VERMONT = "Vermont Healthcare News";
 export const SECTION_NATIONAL = "National Healthcare News";
@@ -530,8 +479,6 @@ export function applyDeterministicRelevance(item) {
     };
   }
 
-  // Body-only MVP and UVM labels are annotations, so they must not change
-  // this verdict (src/body-labels.js).
   const matchedTerms = canonicalizeMatchedTerms(withoutBodyOnly(item));
   const category = item.category || categorizeTerms(matchedTerms);
   const observedEvidence = cleanText(
@@ -551,7 +498,6 @@ export function applyDeterministicRelevance(item) {
   );
 
   if (item.fromMediaTracker) {
-    // Vetted by hand; the deterministic gate has nothing to add.
     return item.relevant === false ? { ...item, relevant: true } : item;
   }
 
@@ -615,9 +561,6 @@ export function applyDeterministicRelevance(item) {
     return item.relevant === false ? { ...item, relevant: true } : item;
   }
 
-  // BCBSVT is a member of the Blue Cross Blue Shield Association, and the
-  // team tracks the association's releases and coverage of them. The
-  // provider-directory and news-index pages are excluded above.
   if (isAssociationItem(item) || BCBSA_MENTION_PATTERN.test(contentEvidence)) {
     return item.relevant === true
       ? item

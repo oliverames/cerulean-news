@@ -1,5 +1,3 @@
-// Cross-pipeline item exclusions. These run before matching and again when
-// loading archived audit items, so stale cached stories cannot persist.
 import { cleanText } from "./utils.js";
 
 const OBITUARY_PATH_PATTERN =

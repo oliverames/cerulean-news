@@ -1,16 +1,3 @@
-// Retries D1 calls that Cloudflare rejected for load, with exponential
-// back-off and jitter.
-//
-// D1 answers a spike with "Your account is generating too much load on D1
-// DBs. Please back off and try again later." or "D1 DB is overloaded. ...".
-// Both refuse the query before it runs, so retrying is safe for writes too.
-// Every other error (SQL errors, constraint violations, a lost connection
-// that may have committed) is thrown at once, and an overload that outlasts
-// the retries is rethrown so Sentry still sees it.
-//
-// makeContext wraps env.DB with this, so worker.js and team.js keep calling
-// the usual prepare/bind/first/all/run/raw/batch surface.
-
 const OVERLOAD = /too much load on D1|D1 DB is overloaded/i;
 
 export function isD1Overload(error) {
@@ -46,8 +33,6 @@ export function withD1Retry(
         if (attempt >= attempts || !isD1Overload(error)) {
           throw error;
         }
-        // Equal jitter: half the doubled delay is fixed, half is random, so
-        // concurrent callers spread out but every retry still waits.
         const cap = baseDelayMs * 2 ** (attempt - 1);
         const delayMs = Math.round(cap / 2 + random() * (cap / 2));
         onRetry({ attempt, delayMs, error });

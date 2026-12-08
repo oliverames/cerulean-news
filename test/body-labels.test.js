@@ -31,7 +31,6 @@ const page = (title, ...paragraphs) =>
     .map((text) => `<p>${text}</p>`)
     .join("")}</article></body></html>`;
 
-// Enrich one story whose page is served by the stub, with article scanning on.
 async function enrich(feedContent, html, extra = {}, cacheOptions = {}) {
   const originalScan = process.env.RSS_ARTICLE_SCAN;
   process.env.RSS_ARTICLE_SCAN = "true";
@@ -97,7 +96,6 @@ test("a body-only MVP mention on a brand story adds MVP Health Care to matchedTe
   assert.ok(items[0].matchedTerms.includes("Blue Cross VT"));
   assert.deepEqual(items[0].bodyOnlyTerms, [MVP, UVM]);
   assert.equal(items[0].category, CATEGORY_BRAND);
-  // The body is not kept, so the match is recorded in the cache now.
   assert.ok(articleCache[link].matchedTerms.includes(MVP));
   assert.deepEqual(articleCache[link].bodyOnlyTerms, [MVP, UVM]);
 });
@@ -117,13 +115,11 @@ test("a body-only mention cannot keep a story the feed text did not match", asyn
     page("Rate review begins", "MVP Health Care and UVM Health were discussed."),
   );
   assert.deepEqual(items, []);
-  // The negative verdict is cached with no labels, as before.
   assert.deepEqual(articleCache[link].matchedTerms, []);
   assert.equal(articleCache[link].bodyOnlyTerms, undefined);
 });
 
 test("a body-only mention does not change category or section", async () => {
-  // Topic story: matched on the Green Mountain Care Board in the feed text.
   const withBody = await enrich(
     "Green Mountain Care Board hears rate review.",
     RATE_REVIEW_HTML.replace("Blue Cross and Blue Shield of Vermont", "The insurer"),
@@ -160,7 +156,6 @@ test("a body-only label cannot rescue a story from the low-priority rejection", 
   });
   assert.equal(annotated.relevant, plain.relevant);
   assert.equal(annotated.reason, plain.reason);
-  // A label from feed text still counts, as it did before this change.
   assert.notEqual(
     applyDeterministicRelevance({ ...base, matchedTerms: ["Hospitals", UVM] }).relevant,
     false,
@@ -182,7 +177,6 @@ test("Jev and Gemini see the same keywords with or without a body-only label", a
   };
   const rubric = await loadRelevanceRubric();
   const request = (value) => JSON.stringify(buildJevRequest(value, rubric, {}));
-  // Identical requests keep the Jev cache key, so no answer is re-asked.
   assert.equal(request(annotated), request(item));
   assert.match(request(item), /"matchedKeywords":\["Blue Cross VT"\]/);
   assert.equal(buildSummaryPrompt([annotated]), buildSummaryPrompt([item]));
@@ -216,7 +210,6 @@ test("the label survives the audit archive round trip and the merge", async () =
   assert.deepEqual(state.archivedItems[0].bodyOnlyTerms, [MVP]);
   assert.ok(state.cache.get(item.link).matchedTerms.includes(MVP));
 
-  // The archived copy meets a fresh run's copy that never saw the body.
   const fresh = { ...item, matchedTerms: ["Blue Cross VT"] };
   delete fresh.bodyOnlyTerms;
   const merged = mergeWithArchive([fresh], state.archivedItems, NOW);
@@ -270,7 +263,6 @@ test("a body-only label does not extend how long a non-brand story is kept", () 
     ...extra,
   });
   assert.equal(mergeWithArchive([], [topic({ bodyOnlyTerms: [MVP] })], NOW).length, 0);
-  // A feed-text match keeps it, as before.
   assert.equal(mergeWithArchive([], [topic()], NOW).length, 1);
 });
 

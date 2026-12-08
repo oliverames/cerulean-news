@@ -223,7 +223,6 @@
           message: document.getElementById("admin-message"),
         });
       }
-      // The list is fetched once the page gate has been passed.
       if (window.CeruleanGate) CeruleanGate.whenUnlocked(loadVotes);
       else loadVotes();
     </script>

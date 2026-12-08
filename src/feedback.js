@@ -1,19 +1,3 @@
-// Team feedback. The mail Worker (mail/) keeps the votes of signed-in team
-// members. Each run fetches the current votes with a bearer token and applies
-// them before Jev, so a vote takes effect on the next run and an undone vote
-// stops taking effect on the one after it.
-//
-// The three votes, in the pipeline's terms:
-//   drop       the item is excluded like a human rejection, and Jev skips it
-//   keep       the item stays even if a model would drop it (deterministic
-//              rules such as obituaries and job boards still win)
-//   sentiment  the corrected label replaces the published one
-// Each also becomes a Jev reference example, alongside the editorial profile's
-// rejectedIds and the media-tracker seed.
-//
-// What an item looked like before a vote touched it is kept in
-// crawlState.feedback, so undoing a vote restores it. A failed fetch changes
-// nothing: the last applied votes are re-asserted and nothing is reverted.
 import { exampleId } from "./jev-examples.js";
 import { isObituaryItem } from "./filters.js";
 import { applyDeterministicRelevance, itemOutletName } from "./relevance.js";
@@ -30,11 +14,6 @@ const MAX_VOTES = 20000;
 const MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
 const MAX_STATE_ENTRIES = 5000;
 
-// ------------------------------------------------------------------- fetch
-
-// Never throws. status is "unconfigured" when either variable is unset (the
-// feature is off), "ok" with the parsed votes, or "failed" with the reason.
-// Failure is logged and the run carries on with no feedback.
 export async function fetchTeamFeedback({ env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 15000 } = {}) {
   const url = String(env.FEEDBACK_EXPORT_URL || "").trim();
   const token = String(env.FEEDBACK_EXPORT_TOKEN || "").trim();
@@ -49,7 +28,6 @@ export async function fetchTeamFeedback({ env = process.env, fetchImpl = globalT
     }
     const response = await fetchImpl(target, {
       headers: { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": "cerulean-news-feedback/1" },
-      // The token goes to the configured host only, never along a redirect.
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -64,15 +42,12 @@ export async function fetchTeamFeedback({ env = process.env, fetchImpl = globalT
     console.log(`Team feedback: ${parsed.votes.length} votes fetched${parsed.invalid ? `, ${parsed.invalid} malformed ignored` : ""}.`);
     return { status: "ok", ...parsed };
   } catch (error) {
-    // The message never includes the token: it is only ever sent in a header.
     const reason = cleanText(String(error?.message || error)).slice(0, 160);
     console.warn(`Team feedback unavailable (${reason}); continuing with no new feedback.`);
     return { status: "failed", votes: [], invalid: 0, error: reason };
   }
 }
 
-// { ok: true, votes: [{ item, vote, label, updatedAt }] } from the Worker. A
-// row that does not validate is dropped and counted, never guessed at.
 export function parseFeedbackExport(body) {
   if (!body || typeof body !== "object" || body.ok !== true || !Array.isArray(body.votes)) {
     throw new Error("unexpected response shape");
@@ -90,11 +65,6 @@ export function parseFeedbackExport(body) {
   return { votes, invalid: invalid + Math.max(0, body.votes.length - MAX_VOTES) };
 }
 
-// ----------------------------------------------------------------- resolve
-
-// Several people may vote on one story. Inclusion (keep or drop) and
-// sentiment are separate questions, and on each the most recent vote wins.
-// On an exact tie a keep beats a drop, so a tie never hides coverage.
 export function resolveVotes(votes) {
   const resolved = new Map();
   for (const { item, vote, label, at } of votes) {
@@ -113,11 +83,6 @@ export function resolveVotes(votes) {
   return resolved;
 }
 
-// ------------------------------------------------------------------- state
-
-// crawlState.feedback: { applied: { [itemId]: { inclusion?, sentiment? } } }.
-// It holds what each applied vote replaced, so an undo can put it back. It is
-// part of the audit file, so it carries story hashes and label names only.
 export function normalizeFeedbackState(value) {
   const applied = {};
   const source = value?.applied && typeof value.applied === "object" ? value.applied : {};
@@ -144,9 +109,6 @@ export function normalizeFeedbackState(value) {
   return { applied };
 }
 
-// The votes the state says are in force, as fetchTeamFeedback would report
-// them. Used when the fetch fails, so a network blip re-asserts what is
-// already applied and never reverts it.
 function votesFromState(state) {
   const votes = [];
   for (const [item, entry] of Object.entries(state.applied)) {
@@ -178,14 +140,6 @@ function restoreSentiment(item, baseline) {
 
 const isRuleRejected = (item) => isObituaryItem(item) || applyDeterministicRelevance({ ...item, relevant: undefined }).relevant === false;
 
-// ------------------------------------------------------------------- apply
-
-// Applies the current votes to the run's items and returns
-// { items, examples, summary }. `items` are new objects for the ones a vote
-// changed, and `examples` are Jev references for every vote in force. With
-// feedback unconfigured the items come back untouched. A tracker clip keeps
-// its inclusion, the way it does against editorial rejections, and an
-// editorial rejection applied after this still outranks a keep.
 export function applyTeamFeedback(items, feedback, state) {
   const summary = { status: feedback?.status || "unconfigured", votes: feedback?.votes?.length || 0, malformed: feedback?.invalid || 0,
     drop: 0, keep: 0, sentiment: 0, applied: 0, reverted: 0, unmatched: 0, ignoredTracker: 0, blockedByRule: 0, ineligibleSentiment: 0 };
@@ -207,7 +161,6 @@ export function applyTeamFeedback(items, feedback, state) {
     let item = original;
     const record = {};
 
-    // Inclusion: revert what a changed or removed vote did, then apply.
     if (have?.inclusion && have.inclusion.vote !== want?.inclusion?.vote) {
       item = restoreInclusion(item, have.inclusion.baseline);
       summary.reverted += 1;
@@ -228,7 +181,6 @@ export function applyTeamFeedback(items, feedback, state) {
       }
     }
 
-    // Sentiment: the same, on the label.
     if (have?.sentiment && have.sentiment.label !== want?.sentiment?.label) {
       item = restoreSentiment(item, have.sentiment.baseline);
       summary.reverted += 1;
@@ -240,7 +192,6 @@ export function applyTeamFeedback(items, feedback, state) {
         const baseline = record.sentiment?.baseline || { sentiment: item.sentiment || null, sentimentReason: item.sentimentReason || "",
           sentimentScore: Number.isFinite(item.sentimentScore) ? item.sentimentScore : null, sentimentRubric: item.sentimentRubric || null };
         item = { ...item, sentiment: label, sentimentReason: FEEDBACK_SENTIMENT_REASON, feedbackSentiment: true };
-        // Jev's 0-100 score belongs to Jev's label, not the team's.
         delete item.sentimentScore;
         if (!record.sentiment) summary.applied += 1;
         record.sentiment = { label, baseline };
@@ -255,13 +206,10 @@ export function applyTeamFeedback(items, feedback, state) {
   });
 
   summary.unmatched = [...active.keys()].filter((id) => !seenIds.has(id)).length;
-  // Entries for stories that left the archive are dropped with the story.
   store.applied = next;
   return { items: result, examples, summary };
 }
 
-// Jev reference material built from a vote. The text comes from the archive
-// copy, so nothing about the voter is involved.
 function referenceFor(item, id, { include, sentiment }) {
   return {
     id,
@@ -278,9 +226,6 @@ function referenceFor(item, id, { include, sentiment }) {
   };
 }
 
-// Team examples join the library. A drop replaces any example of the same
-// story, since it contradicts an inclusion label. A keep or a correction
-// refines the existing one and keeps its editorial context.
 export function mergeFeedbackExamples(examples, feedbackExamples) {
   const usable = (feedbackExamples || []).filter((example) => /^https?:\/\//i.test(example.url) && example.title);
   if (!usable.length) return examples;

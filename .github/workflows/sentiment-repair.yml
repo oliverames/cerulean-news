@@ -79,8 +79,6 @@ jobs:
           REPAIR_MODE: ${{ inputs.mode }}
         run: node scripts/sentiment-lineage.js
 
-      # These files are already public. All nine are required and recorded so
-      # a batch cannot overwrite a concurrent generated-data publication.
       - name: Seed complete live publication
         run: |
           set -euo pipefail
@@ -99,9 +97,6 @@ jobs:
           grep -qi '</html>' site/digest.html
           grep -q 'END:VCALENDAR' site/calendar.ics
 
-      # The existing authorized reference library remains runner-local. No
-      # seed, request body, reference excerpt, response body or key is logged
-      # or uploaded. Manifest mode has no TypeSafe credential at all.
       - name: Materialize existing editorial reference library
         env:
           MEDIA_TRACKER_SEED_B64: ${{ secrets.MEDIA_TRACKER_SEED_B64 }}
@@ -224,8 +219,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # A normal failure still saves sent-attempt dispositions and completed
-      # typed results. A cancelled run without a receipt must not be replayed.
       - name: Save inference checkpoint before publication
         if: always() && (inputs.mode == 'drain' || inputs.mode == 'salvage' || inputs.mode == 'continue' || inputs.mode == 'retry')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

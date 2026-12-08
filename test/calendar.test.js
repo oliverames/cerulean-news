@@ -21,16 +21,13 @@ import {
   withinWindow,
 } from "../src/calendar.js";
 
-// Pages saved from the live sources on 2026-09-28. The HTML ones are trimmed
-// to the region the parsers read; the ICS keeps eleven of the 334 events.
 const fixtureUrl = (name) => new URL(`./fixtures/calendar/${name}`, import.meta.url);
 const fixture = (name) => readFile(fixtureUrl(name), "utf8");
 
-const NOW = new Date("2026-09-28T16:00:00Z"); // noon in Vermont
+const NOW = new Date("2026-09-28T16:00:00Z");
 const noThrottle = async () => {};
 const src = (name, url) => ({ name, url });
 
-// A fetch stand-in that serves the fixtures by URL and fails the ones named.
 async function fixtureFetch({ fail = [] } = {}) {
   const pages = {
     "/2026-meetings": await fixture("gmcb-2026-meetings.html"),
@@ -59,8 +56,6 @@ async function fixtureFetch({ fail = [] } = {}) {
 
 const tmp = () => mkdtemp(path.join(tmpdir(), "calendar-"));
 
-// ------------------------------------------------------------ normalization ---
-
 test("GMCB meeting lines become board and committee events and skip NO BOARD MEETING", async () => {
   const events = parseGmcbMeetings(await fixture("gmcb-2026-meetings.html"), src("GMCB meetings", "https://gmcboard.vermont.gov/2026-meetings"));
   const summary = events.map((e) => `${e.date} ${e.time || "--"} ${e.kind} ${e.title}`);
@@ -70,10 +65,8 @@ test("GMCB meeting lines become board and committee events and skip NO BOARD MEE
     "2026-10-21 -- board GMCB: Board meeting",
     "2026-09-21 14:00 committee GMCB: General Advisory Committee meeting",
   ]);
-  // A linked committee name supplies the event link; otherwise the page does.
   assert.equal(events[0].url, "https://gmcboard.vermont.gov/data-and-analytics/data-governance/data-governance-council");
   assert.equal(events[1].url, "https://gmcboard.vermont.gov/2026-meetings");
-  // Call-in details and Teams links never reach the published body.
   assert.doesNotMatch(events[1].body, /942|802-828|safelinks/);
 });
 
@@ -119,8 +112,6 @@ test("public comment prose yields deadlines and forums with conservative pattern
   assert.equal(upcoming[0].kind, "deadline");
   assert.match(upcoming[0].body, /accepted until Monday, October 5, 2026/);
 
-  // In early July the rate filing deadline and the evening forum were ahead.
-  // The forum sentence names no year, so the weekday settles it.
   const july = new Date("2026-07-01T16:00:00Z");
   const early = withinWindow(
     parseGmcbPublicComment(html, source, july).map((e) => normalizeEvent(e, source)),
@@ -178,7 +169,6 @@ test("state agency ICS keeps health finance meetings and drops the rest", async 
   assert.equal(blueprint.endTime, "14:00");
   assert.equal(blueprint.body, "Agency of Human Services Vermont Blueprint for Health");
   assert.equal(blueprint.url, "https://blueprintforhealth.vermont.gov/");
-  // No Teams join details, IDs, or passcodes in anything published.
   assert.ok(events.every((e) => !/teams|passcode|meeting id/i.test(e.body + e.url)));
 });
 
@@ -192,7 +182,6 @@ test("the state ICS is not trusted for GMCB meetings, recurring series, or other
   assert.equal(run("DTSTART;TZID=Eastern Standard Time:20261007T130000\r\nRRULE:FREQ=WEEKLY").length, 0);
   assert.equal(run("DTSTART;TZID=Eastern Standard Time:20261007T130000\r\nSTATUS:CANCELLED").length, 0);
   assert.equal(run("DTSTART;TZID=Pacific Standard Time:20261007T130000").length, 0);
-  // A UTC time converts to Vermont time (14:00Z on Oct 7 is 10:00 EDT).
   assert.equal(run("DTSTART:20261007T140000Z")[0].time, "10:00");
   assert.equal(run("DTSTART;VALUE=DATE:20261007")[0].time, "");
   assert.throws(() => parseStateMeetingsIcs("BEGIN:VCALENDAR\r\nEND:VCALENDAR", source), /No VEVENT/);
@@ -217,11 +206,8 @@ test("normalizeEvent trims, fills the source link, and rejects impossible dates"
   assert.equal(normalizeEvent({ date: "2026-10-07", title: " " }, source), null);
 });
 
-// -------------------------------------------------------------- the window ---
-
 test("the window runs from today through day 60 in Vermont time and de-duplicates", () => {
   const make = (date, title = "t", time) => ({ date, time, title, body: "", source: "S", url: "https://x.test/", kind: "board" });
-  // 02:00Z on Sept 29 is still the evening of Sept 28 in Vermont.
   const late = new Date("2026-09-29T02:00:00Z");
   assert.equal(todayInVermont(late), "2026-09-28");
   const events = withinWindow(
@@ -251,8 +237,6 @@ test("events sort by date, then untimed before timed, then title", () => {
     "2026-10-02 09:00 b",
   ]);
 });
-
-// ------------------------------------------------------ the run and fallback ---
 
 test("one run reads every source once through the injected fetcher", async () => {
   const fetchPage = await fixtureFetch();
@@ -288,7 +272,6 @@ test("a failed source keeps its events from the previous run, cut to the window"
   const firstLegislature = first.calendar.events.filter((e) => e.source === "Vermont Legislature");
   assert.equal(firstLegislature.length, 3);
 
-  // Two days later the legislature endpoint is down: its events stay.
   const later = new Date("2026-09-30T16:00:00Z");
   const second = await generateCalendar({
     now: later,
@@ -303,7 +286,6 @@ test("a failed source keeps its events from the previous run, cut to the window"
   assert.equal(entry.keptFromPreviousRun, 3);
   assert.equal(entry.lastOkAt, NOW.toISOString());
 
-  // Once past, kept events fall out with the window like any other.
   const muchLater = new Date("2026-10-16T16:00:00Z");
   const third = await generateCalendar({
     now: muchLater,
@@ -379,8 +361,6 @@ test("calendar.json is the published shape", async () => {
   assert.deepEqual(written.events.map((e) => e.date), [...written.events.map((e) => e.date)].sort());
 });
 
-// ------------------------------------------------------------------- ICS ---
-
 test("ICS text escapes backslash, semicolon, comma, and newlines", () => {
   assert.equal(escapeIcsText("a, b; c\\d\ne\r\nf"), "a\\, b\\; c\\\\d\\ne\\nf");
   assert.equal(escapeIcsText(undefined), "");
@@ -395,7 +375,6 @@ test("ICS lines fold at 75 octets without splitting a character", () => {
     assert.ok(new TextEncoder().encode(line).length <= 75, `line ${index}`);
     if (index > 0) assert.ok(line.startsWith(" "));
   }
-  // Unfolding restores the original exactly, accented letters intact.
   assert.equal(folded.replace(/\r\n /g, ""), long);
   assert.equal(foldIcsLine("short"), "short");
 });
@@ -413,7 +392,6 @@ test("buildIcs writes CRLF lines, UTC times, all-day dates, and escaped text", (
   assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 3);
 
   const unfolded = ics.replace(/\r\n /g, "");
-  // 10:30 EDT is 14:30Z, and 10:30 EST after the change is 15:30Z.
   assert.match(unfolded, /DTSTART:20261007T143000Z\r\nDTEND:20261007T160000Z/);
   assert.match(unfolded, /DTSTART:20261110T153000Z\r\nDTEND:20261110T163000Z/);
   assert.match(unfolded, /DTSTART;VALUE=DATE:20261005\r\nDTEND;VALUE=DATE:20261006/);

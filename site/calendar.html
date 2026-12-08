@@ -340,8 +340,6 @@
       const noticeEl = document.getElementById("notice");
       const datelineEl = document.getElementById("dateline");
 
-      // Calendar apps subscribe over webcal:. Point the link at this host so a
-      // copy on another domain subscribes to itself, not to the primary site.
       const webcalUrl = "webcal://" + location.host + location.pathname.replace(/[^/]*$/, "") + "calendar.ics";
       if (location.protocol === "https:" || location.protocol === "http:") {
         document.getElementById("subscribe-link").href = webcalUrl;

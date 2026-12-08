@@ -326,7 +326,6 @@
             show(body.message || "Check your inbox for a confirmation email.", false);
             form.elements.email.value = "";
           } else if (response.status === 404 || response.status === 405) {
-            // The mail Worker is not deployed yet, so the static site answers.
             show("Email signup is not open yet. Please check back soon.", true);
           } else {
             show(body.message || "Something went wrong. Please try again.", true);

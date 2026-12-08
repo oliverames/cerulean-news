@@ -90,9 +90,7 @@ test("since and until bound who can be quoted by the story date", () => {
   const roberts = "Beth Roberts said premiums must fall.";
   assert.deepEqual(detect(roberts, "2025-12-01"), []);
   assert.deepEqual(detect(roberts, "2026-01-10"), ["Beth Roberts"]);
-  // A dated role cannot be checked against an undated story.
   assert.deepEqual(detect(roberts, null), []);
-  // An undated role needs no date.
   assert.deepEqual(detect("Ruth Greene said it.", null), ["Ruth Greene"]);
 });
 
@@ -115,7 +113,6 @@ test("item detection reads snippet, description, preview, and body names", () =>
     quotedSpokespeopleForItem({ ...base, snippet: "", bodyQuotedSpokespeople: ["Ruth Greene", "Nobody Known"] }, opts),
     ["Ruth Greene"],
   );
-  // A summary is model-written, so it is not evidence of a quote.
   assert.deepEqual(
     quotedSpokespeopleForItem({ ...base, summary: "Beth Roberts said it." }, opts),
     [],
@@ -207,7 +204,6 @@ test("enrichment scans the article body, which is otherwise discarded, and cache
     assert.deepEqual(articleCache[link].bodyQuotedSpokespeople, ["Ruth Greene"]);
     assert.deepEqual(quotedSpokespeopleForItem(filtered[0]), ["Ruth Greene"]);
 
-    // The next run reads the cache and does not fetch the page again.
     const again = await enrichAndFilterItems(story(), new Map(), {
       ...options,
       fetchText: async () => assert.fail("cached article refetched"),

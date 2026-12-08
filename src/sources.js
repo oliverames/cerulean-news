@@ -1,5 +1,3 @@
-// Source list: Vermont outlets, national health feeds, Google News searches,
-// listing pages, and parked Facebook source definitions.
 import { parseNonNegativeInteger, parsePositiveInteger } from "./utils.js";
 
 const FACEBOOK_HOST_PATTERN = /^https?:\/\/(?:m\.|www\.)?facebook\.com\//i;
@@ -22,8 +20,6 @@ const LOCAL_OUTLET_FALLBACK_TERMS = [
   '"blue cross"',
 ];
 
-// Naming the brand is what keeps the national Blues firehose out of the trade
-// press searches; scoping to "Vermont" alone was measurably too loose.
 const TRADE_PRESS_BRAND_QUERY =
   '("BCBS Vermont" OR "Blue Cross Vermont" OR "Blue Cross Blue Shield of Vermont")';
 
@@ -70,10 +66,6 @@ export const DEFAULT_SOURCES = [
     homepage: "https://www.wcax.com/",
     feedUrl:
       "https://www.wcax.com/arc/outboundfeeds/whiz-rss/category/news/?outputType=xml&size=50&sort=display_date%3Adesc",
-    // Brand body scan: every article is fetched unless its feed text already
-    // names us, because a brief or roundup can name Blue Cross VT only in the
-    // body. These four outlets carry the most hand-logged clips among direct
-    // feeds (VermontBiz has more but refuses the runner with 403).
     articleScanMode: "brandBody",
   },
   {
@@ -109,12 +101,6 @@ export const DEFAULT_SOURCES = [
     feedUrl: "https://vermontbiz.com/rss.xml",
     fallbackFeed: localOutletFallbackFeed("vermontbiz.com"),
   },
-  // Curated backfill of the communications team's media tracker. Local file,
-  // no network. Re-emitted every run so the archive self-heals: an entry that
-  // is somehow lost comes back on the next crawl. Article scanning is off
-  // because 186 extra fetches would risk the workflow's 30-minute timeout, and
-  // the tracker's headline, outlet and topic already carry what the matcher
-  // and summarizer need. See docs/2026-08-27-media-tracker-coverage.md.
   {
     name: "Media Tracker Backfill",
     homepage: "https://www.bluecrossvt.org/",
@@ -131,10 +117,6 @@ export const DEFAULT_SOURCES = [
     maxItems: 15,
     minimumParsedItems: 1,
   },
-  // The two bluecrossvt.org listing pages (Newsroom, Be Well VT Blog) were
-  // removed on 2026-09-03: the site no longer crawls bluecrossvt.org at all
-  // (see politeness.js noCrawl). Coverage of the insurer still arrives
-  // through the Google News searches and the outlet feeds.
   {
     name: "BCBSA Association News",
     homepage: "https://www.bcbs.com/about-us/association-news",
@@ -318,7 +300,6 @@ export const DEFAULT_SOURCES = [
     ...TOWNNEWS_SEARCH_THROTTLE,
   },
   {
-    // hardwickgazette.com now redirects to the .org host.
     name: "The Hardwick Gazette",
     homepage: "https://hardwickgazette.org/",
     feedUrl: "https://hardwickgazette.org/feed/",
@@ -363,8 +344,6 @@ export const DEFAULT_SOURCES = [
     ...TOWNNEWS_SEARCH_THROTTLE,
   },
   {
-    // Moved to thebridgevt.org; both hosts answer direct fetches with a bot
-    // challenge, so the fallback search does the work.
     name: "The Bridge",
     homepage: "https://thebridgevt.org/",
     feedUrl: "https://thebridgevt.org/feed/",
@@ -419,7 +398,6 @@ export const DEFAULT_SOURCES = [
     ...TOWNNEWS_SEARCH_THROTTLE,
   },
   {
-    // dvalnews.com now redirects here; the old site: scope returned 0 items.
     name: "Deerfield Valley News",
     homepage: "https://www.deerfieldvalleynews.org/",
     feedUrl: "https://www.deerfieldvalleynews.org/rss.xml",
@@ -519,14 +497,6 @@ export const DEFAULT_SOURCES = [
     feedUrl: "https://strattonmagazine.com/feed/",
     fallbackFeed: localOutletFallbackFeed("strattonmagazine.com"),
   },
-  // Added 2026-09-28 from a verified inventory of Vermont sources: state
-  // health agencies and officials, Vermont hospitals and health groups,
-  // online and radio outlets, neighbors searched with Vermont in the query,
-  // and Becker's ASC Review. Every feed and query below was fetched and
-  // parsed before it was added. Sites that answer direct fetches with a
-  // 403 or a bot challenge are reached through a site-scoped Google News
-  // search instead. Organizations that publish rarely get a 90-day window,
-  // since Google returned nothing for them inside 30 days.
   {
     name: "Green Mountain Care Board",
     homepage: "https://gmcboard.vermont.gov/",
@@ -589,9 +559,6 @@ export const DEFAULT_SOURCES = [
   {
     name: "Office of the Health Care Advocate",
     homepage: "https://vtlawhelp.org/health",
-    // The site's RSS answers GitHub's runners with HTTP 403 (it works from
-    // other networks), so read it through a Google News site search, as for
-    // NVRH. Measured 2026-09-28: 40 items in a 90-day window.
     feedUrl: googleNewsSearchUrl("site:vtlawhelp.org when:90d"),
     isSearchFeed: true,
     scanArticle: false,
@@ -841,12 +808,6 @@ export const DEFAULT_SOURCES = [
     homepage: "https://www.beckersasc.com/",
     feedUrl: "https://www.beckersasc.com/feed/",
   },
-  // The Blue Cross brand searches. Google News degrades long OR queries
-  // badly — the original single 23-term query returned 3 items while its
-  // own terms unioned to 49, and mixing site: operators with phrases is
-  // especially destructive (1 item vs ~17). These are split into small,
-  // homogeneous chunks; each chunk was measured live against Google News
-  // before being added (see WORKLOG 2026-08-25).
   {
     name: "Google News Blue Cross Site Search",
     homepage: "https://news.google.com/",
@@ -877,8 +838,6 @@ export const DEFAULT_SOURCES = [
     ),
     isSearchFeed: true,
     searchFallbackTerms: ["Blue Cross"],
-    // Scanned since 2026-09-28 at Oliver's request: a spelling-variant hit
-    // whose snippet omits the brand is confirmed from the article body.
     maxItemAgeDays: 30,
     maxItems: 10,
   },
@@ -927,8 +886,6 @@ export const DEFAULT_SOURCES = [
     maxItems: 15,
   },
   {
-    // The three-clause OR form returned 2 items on 2026-09-28; its clauses
-    // alone returned 33, 55, and 17, so each clause is its own search.
     name: "Google News Vermont Health Search A",
     homepage: "https://news.google.com/",
     feedUrl: googleNewsSearchUrl('Vermont "healthcare" when:7d'),
@@ -999,11 +956,6 @@ export const DEFAULT_SOURCES = [
     maxItemAgeDays: 7,
     maxItems: 25,
   },
-  // Share of voice charts MVP Health Care and UVM Health from 2026-01, so their
-  // stories are kept indefinitely (INDEFINITE_RETENTION_LABELS in matching.js)
-  // and these two searches are the ones a backfill rebounds to fill 2026.
-  // MVP also operates in New York, hence the Vermont scope. Measured live on
-  // 2026-09-28: 1 and 25 items in a 30-day window.
   {
     name: "Google News MVP Health Care Search",
     homepage: "https://news.google.com/",
@@ -1088,34 +1040,6 @@ export const DEFAULT_SOURCES = [
     scanArticle: false,
     maxItems: 50,
   },
-  // Payer trade press. Kristina's media tracker leans on these three (Becker's
-  // alone is 17 of her 185 clips), but all three block direct crawling:
-  // beckerspayer.com and modernhealthcare.com answer 403 to any user agent and
-  // healthpayerspecialist.com redirects to a login, so none exposes a usable
-  // feed. They are reached through Google News site-scoped searches instead.
-  //
-  // Three deliberate choices, each measured on 2026-08-27.
-  //
-  // The queries name the brand explicitly rather than scoping to "Vermont".
-  // A bare `site:beckerspayer.com Vermont` looked good unbounded, because
-  // Google orders by relevance, but once the local date window trimmed it to
-  // recent items the survivors were national filler and Modern Healthcare
-  // returned job adverts. The broad-national relevance gate did not save it:
-  // "Registered Nurse Job Opening in Whitefield, New Hampshire" reads as a
-  // regional signal, so 6 of 7 kept items were junk. Naming the brand takes
-  // Becker's to 32 results that are almost exactly the tracker's own clips.
-  //
-  // None carries a `when:` bound. Adding one made Google News fall back to
-  // loosely-related results ("Senate confirms UnitedHealth leader"), the same
-  // degradation documented for long OR queries, so the date window is
-  // enforced locally by maxItemAgeDays instead.
-  //
-  // The window is wide because these are low-volume: Becker's has 32 matching
-  // stories in total and only 3 in the last 60 days, so a short window would
-  // miss most of the back catalogue this was added to capture.
-  //
-  // All three are in BROAD_NATIONAL_SOURCE_NAMES, so the relevance gate is a
-  // second guard. See docs/2026-08-27-media-tracker-coverage.md.
   {
     name: "Becker's Payer Issues",
     homepage: "https://www.beckerspayer.com/",
@@ -1128,10 +1052,6 @@ export const DEFAULT_SOURCES = [
     maxItemAgeDays: 180,
   },
   {
-    // Becker's Hospital Review recurs in the team's clip log. Google ignores
-    // topic scoping for this site and returns its whole feed, so it is
-    // brand-scoped like the other trade press. Formerly reached through the
-    // retired Kristina source search.
     name: "Becker's Hospital Review",
     homepage: "https://www.beckershospitalreview.com/",
     feedUrl: googleNewsSearchUrl(
@@ -1153,13 +1073,6 @@ export const DEFAULT_SOURCES = [
     maxItems: 25,
     maxItemAgeDays: 180,
   },
-  // Thin by measurement, not by mistake: Google News barely indexes this
-  // subscription trade title. On 2026-08-27 a brand-scoped search returned
-  // nothing and an unscoped one returned mostly newsletter signup pages, so
-  // this source is expected to sit at zero items. Kept because it costs one
-  // request per run, the brand matcher gates whatever it does return, and the
-  // index may improve. An empty 200 is not a fetch failure, so it will not
-  // trip the failure-streak alerting.
   {
     name: "Health Payer Specialist",
     homepage: "https://www.healthpayerspecialist.com/",
@@ -1192,12 +1105,6 @@ export const DEFAULT_SOURCES = [
     scanArticle: false,
     maxItems: 50,
   },
-  // Short single-site searches replace three long OR queries (Health Trade,
-  // National Health Policy, and the Kristina source list) that on 2026-09-24
-  // returned mostly off-topic or years-old results. Each one returned 46-100
-  // in-window items on 2026-09-28. Outlets with a direct feed here are left
-  // out, and so are Becker's Hospital Review and Modern Healthcare, whose
-  // volume would crowd out the per-run summary and Jev caps.
   {
     name: "Google News NYT Health Search",
     homepage: "https://news.google.com/",
@@ -1263,9 +1170,6 @@ export const DEFAULT_SOURCES = [
   },
 ];
 
-// Social post collection is intentionally parked. Set
-// ENABLE_SOCIAL_SOURCES=true for a deliberate one-off run that includes the
-// built-in Facebook pages and any configured Facebook URLs.
 const SOCIAL_SOURCES = [
   {
     name: "VTDigger Facebook",
@@ -1331,15 +1235,6 @@ function parseConfiguredUrlSources(value, buildSource) {
     .filter(Boolean);
 }
 
-// A stalled build leaves a hole in the archive that ordinary runs never fill.
-// Google News search returns a ranked set and each source keeps only its newest
-// `maxItems`, so once collection resumes the fresh stories crowd the stalled
-// days out of every `when:30d` result and those days stay thin for good: the
-// 2026-09-05 to 2026-09-13 outage left 1-to-21 items a day against a 43-to-94
-// baseline. BACKFILL_AFTER and BACKFILL_BEFORE (YYYY-MM-DD) swap the rolling
-// window for explicit bounds, so a one-off run sweeps only the missing days and
-// the per-source cap applies within them. Both must be set; scheduled runs
-// leave them unset and nothing changes.
 function parseBackfillDate(value) {
   const trimmed = String(value || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : "";
@@ -1348,8 +1243,6 @@ function parseBackfillDate(value) {
 export function backfillWindowFromEnv(env = process.env) {
   const after = parseBackfillDate(env.BACKFILL_AFTER);
   const before = parseBackfillDate(env.BACKFILL_BEFORE);
-  // Half a window is a misconfiguration, not a narrower sweep: honouring one
-  // bound alone would silently re-crawl months and blow the per-source cap.
   return after && before && after < before ? { after, before } : null;
 }
 
@@ -1372,8 +1265,6 @@ export function applyBackfillWindow(sources, window) {
       return source;
     }
     const query = url.searchParams.get("q") || "";
-    // Replace in place so the rest of the query — site scoping, brand terms —
-    // is preserved; a query with no rolling window just gains the bounds.
     url.searchParams.set(
       "q",
       /when:\d+d/.test(query)
@@ -1383,27 +1274,10 @@ export function applyBackfillWindow(sources, window) {
     return {
       ...source,
       feedUrl: url.toString(),
-      // The rolling minimum is measured from "now", so it would discard the
-      // whole window as soon as it is older than maxItemAgeDays. The explicit
-      // bounds replace it rather than stacking with it. A day of slack below
-      // keeps a timezone difference between Google's date handling and ours
-      // from trimming the start of the sweep.
       maxItemAgeDays: undefined,
       minPubDate: `${shiftDay(window.after, -1)}T00:00:00Z`,
-      // A backfill asks the same URL a different question, so a cached
-      // response is the wrong answer by construction. The freshness window is
-      // persisted in crawlState from earlier runs, so capping it by env is not
-      // enough to reach these sources: the flag makes the fetcher ignore a
-      // still-fresh cache entry. Cooldowns are deliberately left alone, since
-      // those mean the origin asked us to back off.
       refetchIgnoringCache: true,
-      // Deliberately no maxPubDate. Google's `before:` already bounds the top
-      // end server-side, and a maxPubDate in the past makes
-      // isSourceWindowClosed skip the source entirely — that guard exists for
-      // permanently bounded historical sources, and it silently turned the
-      // first backfill run into 33 skips and no fetches. Anything newer than
-      // the window that slips through is already in the archive, where the
-      // merge dedupes it.
+      // No maxPubDate: one in the past makes isSourceWindowClosed skip the source.
     };
   });
 }
@@ -1442,17 +1316,12 @@ export function buildSourcesFromEnv(baseSources = DEFAULT_SOURCES) {
   );
 
   const defaultSocialSources = baseSources === DEFAULT_SOURCES ? SOCIAL_SOURCES : [];
-  // Social sources carry no feedUrl, so the backfill pass leaves them alone.
   return applyBackfillWindow(
     [...baseSources, ...defaultSocialSources, ...configuredPosts, ...configuredPages],
     backfill,
   );
 }
 
-// Every hand-curated Vermont outlet in DEFAULT_SOURCES belongs here:
-// hasRegionalSignal falls back to this set, so an outlet left out loses its
-// regional classification and its small-town health stories get rejected as
-// "outside Vermont" whenever the copy names no other Vermont place.
 export const VERMONT_SOURCE_NAMES = new Set([
   "Green Mountain Care Board",
   "Vermont Department of Financial Regulation",
@@ -1569,7 +1438,6 @@ export const BROAD_NATIONAL_SOURCE_NAMES = new Set([
   "Fierce Healthcare",
   "Health Payer Specialist",
   "Google News Health Insurance Search",
-  // Retired searches stay listed so their archived items keep this rule.
   "Google News Health Trade Search",
   "Google News Kristina Source Search",
   "Google News National Health Policy Search",

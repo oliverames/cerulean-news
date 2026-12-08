@@ -3,15 +3,12 @@ import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-// site/search-tools.js is a classic browser script. Run it in this realm, which
-// has no document, so its pure helpers publish on globalThis.CeruleanSearchTools.
 vm.runInThisContext(
   fs.readFileSync(new URL("../site/search-tools.js", import.meta.url), "utf8"),
   { filename: "site/search-tools.js" },
 );
 const tools = globalThis.CeruleanSearchTools;
 
-// Local-time constructors keep the day checks independent of the machine's zone.
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).toISOString();
 const story = (title, pubDate, extra = {}) => ({ title, pubDate, ...extra });
 
@@ -98,7 +95,6 @@ test("filterByDateRange is inclusive and drops undated items once a bound is set
   assert.deepEqual(titles(tools.filterByDateRange(items, "2026-09-20", "")), ["last day, late", "after"]);
   assert.deepEqual(titles(tools.filterByDateRange(items, "", "2026-09-09")), ["before"]);
   assert.deepEqual(titles(tools.filterByDateRange(items, "2026-09-15", "2026-09-15")), ["middle"]);
-  // No bounds, or unusable bounds, leave every item, undated ones included.
   assert.equal(tools.filterByDateRange(items, "", ""), items);
   assert.equal(tools.filterByDateRange(items, "bogus", "2026-13-40"), items);
 });

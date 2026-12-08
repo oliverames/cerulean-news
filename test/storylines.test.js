@@ -123,7 +123,6 @@ test("a start date keeps older and undated stories out, and one story can join s
     storylinesForItem(story("VT Basic rate review", "2026-07-01")),
     ["rates", "basic"],
   );
-  // The published feed carries ISO strings rather than Dates.
   assert.deepEqual(storylinesForItem({ title: "VT Basic", pubDate: "2026-07-01T00:00:00.000Z" }), ["basic"]);
 });
 

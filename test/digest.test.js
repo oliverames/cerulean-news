@@ -9,7 +9,6 @@ import { generateFeed } from "../src/index.js";
 import { SECTION_BRAND, SECTION_NATIONAL, SECTION_VERMONT } from "../src/relevance.js";
 
 const hour = 60 * 60 * 1000;
-// Monday, Sept. 28, 2026, 10:00 in Vermont.
 const now = new Date("2026-09-28T14:00:00Z");
 const ago = (hours) => new Date(now.valueOf() - hours * hour);
 
@@ -30,7 +29,6 @@ function item(title, section, hoursAgo, extra = {}) {
   };
 }
 
-// Titles that share no terms, so the story grouper leaves them alone.
 const word = (index) => `w${index.toString(26).replace(/[0-9]/g, (digit) => "qxzjkvwyfg"[digit])}`;
 const distinctTitle = (index) => `${word(index)} ${word(index + 1000)} ${word(index + 2000)} hospital`;
 
@@ -54,7 +52,6 @@ test("sections follow the team's order and empty ones are left out", () => {
 
   const partial = buildDigest([item("Only national", SECTION_NATIONAL, 1)], { now });
   assert.deepEqual(partial.sections.map((section) => section.name), [SECTION_NATIONAL]);
-  // The HTML and text list the headings in the same order.
   const both = buildDigest([item("N", SECTION_NATIONAL, 1), item("B", SECTION_BRAND, 1)], { now });
   for (const output of [both.html, both.text]) {
     assert.ok(output.toLowerCase().indexOf("blue cross vt news") < output.toLowerCase().indexOf("national healthcare news"));
@@ -149,7 +146,6 @@ test("each entry shows the linked headline, outlet, and summary; brand entries a
   assert.match(digest.html, /<a href="https:\/\/vtdigger\.org\/2026\/09\/28\/brand\/"[^>]*>Brand coverage<\/a>/);
   assert.match(digest.html, /VTDigger &middot; Sentiment: 62 · neutral to positive/);
   assert.match(digest.html, /Summary of Brand coverage\./);
-  // Only brand entries carry sentiment.
   const vermont = digest.sections[1].entries[0];
   assert.equal(vermont.sentiment, undefined);
   assert.equal(digest.html.includes("Sentiment: 90"), false);
@@ -178,11 +174,8 @@ test("a story covered by several outlets is one entry led by the newest report",
     story("Trump administration to remove 760,000 Affordable Care Act enrollees over fraud claims", "Rutland Herald", 20,
       "The administration will remove 760,000 Affordable Care Act enrollees over alleged fraud."),
   ];
-  // The newest report is a rewording of the same event.
   aca.push(story("Trump administration removes 760,000 Affordable Care Act enrollees over fraud claims", "NPR Health", 4,
     "The Trump administration is removing 760,000 Affordable Care Act enrollees over alleged fraud."));
-  // Term weights come from the whole feed, so the fixture needs a realistic
-  // background of distinct stories, as story-groups.test.js does.
   const subjects = ["hospital", "clinic", "nurses", "vaccine", "budget", "Medicaid", "pharmacy", "rural", "school", "dental"];
   const actions = ["expands", "cuts", "reviews", "delays", "funds", "studies", "opens", "closes", "hires", "audits"];
   const background = Array.from({length: 100}, (_, index) => ({
@@ -241,7 +234,6 @@ test("the subject reads like the team's, with a singular form", () => {
   assert.equal(many.subject, "Cerulean News clips - Mon, Sep 28, 2026 (14 stories)");
   const one = buildDigest([item("Story", SECTION_VERMONT, 1)], { now });
   assert.equal(one.subject, "Cerulean News clips - Mon, Sep 28, 2026 (1 story)");
-  // Late evening in Vermont is already the next day in UTC.
   const late = buildDigest([], { now: new Date("2026-09-29T02:30:00Z") });
   assert.equal(late.subject, "Cerulean News clips - Mon, Sep 28, 2026 (0 stories)");
   assert.match(late.html, /No new stories in the last 24 hours\./);
@@ -270,7 +262,6 @@ test("the HTML is email-safe", () => {
   assert.match(html, /<table role="presentation" width="600"/);
   assert.match(html, /^<!doctype html>/i);
   assert.ok(new TextEncoder().encode(html).length < 100 * 1000);
-  // Every tag that carries styling does so inline.
   assert.ok((html.match(/style="/g) || []).length > 10);
   assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot; it&#39;s"));
   assert.match(html, /not affiliated with Blue Cross and Blue Shield of Vermont/);
@@ -323,7 +314,6 @@ test("the standalone page wraps the email and round-trips its HTML", () => {
   assert.match(page, /<button type="button" id="copy-email">Copy email<\/button>/);
   assert.match(page, /<meta name="robots" content="noindex">/);
   assert.match(page, /Not affiliated\./);
-  // The copy handler plus the shared password gate (early check and gate.js).
   assert.equal((page.match(/<script/g) || []).length, 3, "copy handler and gate only");
   assert.match(page, /<script src="gate\.js"><\/script>/);
   assert.match(page, /<link rel="stylesheet" href="gate\.css">/);
@@ -352,7 +342,6 @@ test("a digest failure is logged and never thrown into the pipeline", async () =
   const logged = [];
   console.error = (...args) => logged.push(args);
   try {
-    // A non-array of items makes the builder throw.
     const result = await writeDigestOutputs({ filter: null }, { now, rssOutputPath: path.join(workdir, "feed.rss") });
     assert.equal(result, null);
     assert.equal(logged.length, 1);

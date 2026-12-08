@@ -1,10 +1,6 @@
-// Source-failure alerting: consecutive-failure streaks and webhook pings.
 import { createHash } from "node:crypto";
 import { cleanText, parsePositiveInteger } from "./utils.js";
 
-// One-off fetch failures are routine across public feeds, so webhook
-// alerts fire only when a source crosses this many consecutive failed runs
-// (~a day at the hourly cadence). Streaks persist in the audit JSON.
 const WEBHOOK_FAILURE_THRESHOLD = parsePositiveInteger(
   process.env.WEBHOOK_FAILURE_THRESHOLD,
   24,
@@ -58,8 +54,6 @@ export function applyFailureStreaks(
   });
 }
 
-// Delivery state is endpoint-specific. A failed Slack attempt can retry on
-// the next run without duplicating an alert already accepted by Discord.
 export function selectFailureAlerts(
   sourceResults,
   threshold = WEBHOOK_FAILURE_THRESHOLD,
@@ -140,8 +134,6 @@ export async function postWebhookBatches(target, batches) {
         }
         throw new Error(`HTTP ${response.status}`);
       }
-      // Persist each accepted chunk immediately. If a later chunk fails, only
-      // that chunk and those after it retry on the next run.
       for (const source of batch.sources) {
         source.failureAlertDeliveries = [
           ...new Set([

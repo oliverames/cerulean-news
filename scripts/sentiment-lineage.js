@@ -1,5 +1,3 @@
-// Prevent duplicate paid/quota-consuming sends after a cancelled or failed run.
-// Only GitHub run metadata is read; no article or reference text is transmitted.
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -96,9 +94,6 @@ async function main() {
     const jobs = await get(`runs/${run.id}/jobs?per_page=100`);
     if (!Array.isArray(jobs.jobs) || !jobs.jobs.length || jobs.total_count > 100 ||
         jobs.jobs.some(job => !Array.isArray(job.steps) || !job.steps.length)) fail("incomplete_prior_attempt_evidence");
-    // A failed test/input/preflight before the inference step spent nothing.
-    // Any inference step that started is unresolved until its durable receipt
-    // is explicitly reconciled; a fresh manifest cannot hide that attempt.
     const inferenceSteps = jobs.jobs.flatMap(job => job.steps || []).filter(step => ["Execute at most 25 frozen sentiment requests", "Execute authorized bounded continuation"].includes(step.name));
     if (!inferenceSteps.length) fail("incomplete_prior_attempt_evidence");
     const reconciled = recoveries.some(recovery => {

@@ -1,21 +1,8 @@
-/* Team feedback for the reader: Keep, Drop, and "Sentiment is wrong" on each
-   story, and the admin page that lists every vote. A classic script that
-   index.html and feedback-admin.html load with a plain <script> tag.
-
-   It stays out of sight for everyone else. The reader asks the mail Worker
-   whether this browser has a team session, and any failure (no session, the
-   Worker not deployed, a network error) leaves the page exactly as it was.
-
-   The pure helpers come first and are tested from test/feedback-ui.test.js,
-   which runs this file in a vm sandbox. The browser wiring below them only
-   runs when the reader or the admin page calls into it. Every value that
-   reaches the page goes in through textContent or a property, never as HTML. */
 (function () {
   "use strict";
 
   const API = "/api/mail";
   const HINT_KEY = "cerulean-news:team-hint:v1";
-  // The site's five labels, most favorable first, as the feed publishes them.
   const SENTIMENT_LABELS = [
     "positive",
     "neutral to positive",
@@ -25,12 +12,6 @@
   ];
   const VOTES = ["keep", "drop", "sentiment"];
 
-  /* ---- Story ids ---- */
-
-  // The same normalization as exampleUrl in src/jev-examples.js, so the id the
-  // reader sends is the id the pipeline computes (its rejectedIds use it too):
-  // SHA-256 of the URL without tracking parameters, "www.", or a trailing
-  // slash. test/feedback-ui.test.js checks the two agree.
   function exampleUrl(value) {
     try {
       const url = new URL(value);
@@ -52,20 +33,14 @@
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
-  /* ---- Rules ---- */
-
-  // "Sentiment is wrong" is offered only on Blue Cross VT stories that carry a
-  // sentiment, the coverage the score is defined for.
   function canCorrectSentiment(item) {
     return Boolean(item && item.sentimentEligible && SENTIMENT_LABELS.includes(item.sentiment));
   }
 
-  // The labels to offer: every label except the one the story shows now.
   function optionLabels(item) {
     return SENTIMENT_LABELS.filter((label) => label !== (item && item.sentiment));
   }
 
-  // The request body for a vote, or null when it is not a valid one.
   function voteBody(vote, label) {
     if (!VOTES.includes(vote)) {
       return null;
@@ -91,9 +66,6 @@
       : "";
   }
 
-  // What the Worker says about the signed-in member: { admin, votes: Map }.
-  // Anything that is not a well-formed answer is null, so a 404 page or a
-  // proxy's error page can never look like a session.
   function parseVotesResponse(json) {
     if (!json || json.ok !== true || !Array.isArray(json.votes)) {
       return null;
@@ -110,7 +82,6 @@
     return { admin: json.admin === true, votes };
   }
 
-  // Only http and https links, since feed links come from scraped content.
   function safeHref(value) {
     try {
       const url = new URL(value);
@@ -124,7 +95,6 @@
     return String(id || "").slice(0, 10);
   }
 
-  // Newest first, then by story id so the order is stable.
   function sortAdminRows(rows) {
     return [...rows].sort(
       (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(a.item).localeCompare(String(b.item)),
@@ -141,8 +111,6 @@
     return counts;
   }
 
-  // The admin page's own check of the Worker's list. Rows that do not look
-  // right are dropped rather than shown.
   function parseAdminResponse(json) {
     if (!json || json.ok !== true || !Array.isArray(json.votes)) {
       return null;
@@ -159,9 +127,6 @@
   const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   const dateValue = (value) => typeof value === "string" && value.trim() ? Date.parse(value) : NaN;
 
-  // Recency means first discovery, not the last time a model rejected a story.
-  // Legacy rows fall back to publication date. Undated rows cannot establish
-  // recency; count them explicitly instead of quietly treating them as new.
   function selectExcludedRows(items, now = Date.now()) {
     const byKey = new Map();
     let undated = 0;
@@ -183,7 +148,6 @@
         reason: typeof item.reason === "string" && item.reason.trim() ? item.reason : "No exclusion reason recorded.",
       };
       const previous = byKey.get(row.key);
-      // A fixed tie-breaker also makes duplicate rows independent of input order.
       if (!previous || row.date > previous.date || (row.date === previous.date &&
           compareText(JSON.stringify(row), JSON.stringify(previous)) < 0)) byKey.set(row.key, row);
     }
@@ -215,12 +179,8 @@
     excludedPage,
   };
 
-  /* ---- Browser wiring ---- */
-
   const state = { signedIn: false, admin: false, live: false, votes: new Map(), busy: new Set() };
   const entries = [];
-  // Story ids are SHA-256 hashes computed off the main thread. start() waits
-  // for any still pending so the first render has every id.
   const pendingIds = new Set();
   let statusEl = null;
   let statusTimer = null;
@@ -233,7 +193,6 @@
     }
     window.clearTimeout(statusTimer);
     statusEl.textContent = "";
-    // A short delay makes a repeated message announce again.
     statusTimer = window.setTimeout(() => {
       statusEl.textContent = message;
     }, 60);
@@ -255,8 +214,6 @@
     return false;
   }
 
-  // One request helper. A network failure or an unreadable body is an
-  // ordinary result, never an exception, so callers can stay quiet.
   async function request(path, { method = "GET", body } = {}) {
     try {
       const response = await fetch(`${API}${path}`, {
@@ -476,8 +433,6 @@
     say(`Vote removed: ${entry.item.title}.${entry.keepOnly ? " The change applies at the next publishing run." : ""}`);
   }
 
-  // The reader calls this for every story it draws. It does nothing visible
-  // until a team session is known.
   function decorate(li, item, { keepOnly = false } = {}) {
     const meta = li && li.querySelector && li.querySelector(".meta");
     if (!meta || !item) {
@@ -496,10 +451,6 @@
     pending.finally(() => pendingIds.delete(pending));
   }
 
-  // The footer line: who can sign in, and what a signed-in member can reach.
-  // Once the Worker answers (a 401 means it is live but this browser is not
-  // signed in), everyone sees the sign-in link so staff can find it. Before
-  // the Worker is deployed the line stays hidden, since the link would 404.
   function renderNote() {
     if (!noteEl) {
       return;
@@ -531,7 +482,6 @@
     } else {
       const link = document.createElement("a");
       link.href = `${API}/team/signin`;
-      // Deliberately plain and unbranded: the site is independent.
       link.textContent = "Sign in";
       noteEl.appendChild(link);
     }
@@ -551,8 +501,6 @@
     say("Signed out of team feedback.");
   }
 
-  // Asks the Worker for this browser's votes. Any failure, including a 404
-  // from a site whose Worker is not deployed, changes nothing.
   async function start(options = {}) {
     statusEl = options.status || document.getElementById("feedback-status");
     noteEl = options.note || document.getElementById("team-note");
@@ -577,8 +525,6 @@
 
   api.decorate = decorate;
   api.start = start;
-
-  /* ---- Recent excluded stories ---- */
 
   async function mountExcluded({ list, status, summary, message, pager, note, now = Date.now() }) {
     let selected = { rows: [], undated: 0, invalidLinks: 0 };
@@ -655,8 +601,6 @@
     }
     show("Loading recent excluded stories…");
     try {
-      // The audit is already public. Session gating protects this team workflow,
-      // not the underlying file; no API or data-publication policy changes here.
       const response = await fetch("feed-audit.json", { cache: "no-cache" });
       if (!response.ok) throw new Error("audit unavailable");
       const data = await response.json();
@@ -672,11 +616,6 @@
 
   api.mountExcluded = mountExcluded;
 
-  /* ---- Admin page ---- */
-
-  // Story titles for the vote list. The published feed has every story that is
-  // still in, and a dropped story lives only in the audit file, which is large
-  // and is fetched only when a vote names a story the feed does not have.
   async function titlesFor(ids) {
     const titles = new Map();
     const wanted = new Set(ids);

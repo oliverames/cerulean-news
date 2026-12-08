@@ -1,14 +1,3 @@
-// The monthly report's slice of the crawl state that rides in feed-audit.json.
-// Two things must outlive the 92-day archive window, so they are kept here.
-//
-// - vermontTotals: per month, the Vermont health care story count and the
-//   distinct-story count, recorded while the whole month was still inside the
-//   archive. Older months would otherwise shrink as their stories aged out.
-// - findings: the AI-written "What stood out" lines per month, keyed by a hash
-//   of the data they were written from, so a month is generated once.
-//
-// findingFailures remembers a failed attempt per month and input hash, so a
-// broken reply or an outage does not repeat the call on every run.
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_MONTHS = 120;
 const MAX_FINDING_LINES = 4;
@@ -26,7 +15,6 @@ function nonNegativeInteger(value) {
   return Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-// Keeps the newest months when a map grows past the bound.
 function boundedByMonth(map) {
   return Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b)).slice(-MAX_MONTHS));
 }

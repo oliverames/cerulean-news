@@ -1,6 +1,3 @@
-# Deploys the email subscription Worker in mail/. Dispatch only: nothing here
-# runs on a push or a schedule. Setup steps and the token permissions this
-# needs are in mail/README.md.
 name: Deploy mail Worker
 
 on:
@@ -32,8 +29,6 @@ jobs:
         with:
           node-version: 22
 
-      # worker.js imports @sentry/cloudflare from the root package, so the
-      # bundler needs the root node_modules.
       - name: Install locked root dependencies
         working-directory: .
         run: npm ci --ignore-scripts

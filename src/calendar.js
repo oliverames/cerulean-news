@@ -1,12 +1,3 @@
-// Regulatory calendar: upcoming Vermont health care regulatory and
-// legislative events, so the team sees what is coming before coverage lands.
-//
-// Five verified public sources feed it. Each parser returns every event it can
-// read from its page and throws when the page has none of the structure it
-// expects, which is how a redesign shows up as a recorded source failure
-// instead of a silently empty calendar. A failed source keeps the previous
-// run's events for that source. Output is site/calendar.json for the page and
-// site/calendar.ics for subscribers.
 import * as cheerio from "cheerio";
 import path from "node:path";
 import { fetchText, throttleRequest } from "./fetching.js";
@@ -36,14 +27,10 @@ const WEEKDAYS = [
 const MONTH_PATTERN = MONTHS.join("|");
 const WEEKDAY_PATTERN = WEEKDAYS.join("|");
 
-// ---------------------------------------------------------------- dates ---
-
 function pad(value) {
   return String(value).padStart(2, "0");
 }
 
-// A real calendar date or null. The round trip through Date.UTC rejects
-// impossible days such as September 31 rather than rolling them forward.
 function isoDate(year, month, day) {
   const value = Date.UTC(year, month - 1, day);
   const check = new Date(value);
@@ -87,7 +74,6 @@ function easternFields(ms) {
   return fields;
 }
 
-// The Vermont calendar date and clock time of an instant.
 function easternDateTime(ms) {
   const f = easternFields(ms);
   return {
@@ -102,8 +88,6 @@ function easternOffsetMs(ms) {
   return asUtc - Math.floor(ms / 1000) * 1000;
 }
 
-// The instant a Vermont wall-clock date and time falls on. Two passes settle
-// the offset on the hour a daylight saving change happens.
 function easternToUtcMs(date, time) {
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
@@ -116,10 +100,6 @@ export function todayInVermont(now = new Date()) {
   return easternDateTime(now.valueOf()).date;
 }
 
-// Month, day, and optional weekday and year to a date. A written year is
-// checked against the weekday when both are given. A missing year is taken
-// from the weekday (this year or next, never in the past), and with neither
-// the date is left unresolved rather than guessed.
 function resolveDate({ month, day, weekday, year }, now) {
   const monthNumber = MONTHS.indexOf(String(month).toLowerCase()) + 1;
   const dayNumber = Number(day);
@@ -148,8 +128,6 @@ function resolveDate({ month, day, weekday, year }, now) {
   return null;
 }
 
-// "9:00", "9:30 am", "4:00 p.m" to 24-hour "HH:MM", or "" when there is no
-// real clock time in the text.
 function clockTime(hour, minute, meridiem) {
   let h = Number(hour);
   const m = Number(minute || 0);
@@ -162,8 +140,6 @@ function clockTime(hour, minute, meridiem) {
   return `${pad(h)}:${pad(m)}`;
 }
 
-// "9:00-11:00am" and "12:15-2:30pm": only the end carries am or pm, so the
-// start takes it and steps back twelve hours if that would pass the end.
 function clockRange(startHour, startMinute, endHour, endMinute, meridiem) {
   const end = clockTime(endHour, endMinute, meridiem);
   let start = clockTime(startHour, startMinute, meridiem);
@@ -177,8 +153,6 @@ function clockRange(startHour, startMinute, endHour, endMinute, meridiem) {
   return { time: start, endTime: end };
 }
 
-// ---------------------------------------------------------------- events ---
-
 function clean(value) {
   return String(value ?? "")
     .replace(/[   ]/g, " ")
@@ -191,8 +165,6 @@ function truncate(value, limit) {
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
 }
 
-// The published event shape. Returns null for anything without a real date and
-// a title, so a parser slip cannot put a malformed row on the page.
 export function normalizeEvent(raw, source) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(raw?.date || "") ? raw.date : "";
   const title = truncate(raw?.title, 160);
@@ -226,7 +198,6 @@ function eventKey(event) {
   return [event.source, event.date, event.time || "", event.title].join("|");
 }
 
-// Events from today through the window's last day, sorted and de-duplicated.
 export function withinWindow(events, now = new Date(), days = CALENDAR_WINDOW_DAYS) {
   const today = todayInVermont(now);
   const last = addDays(today, days);
@@ -241,8 +212,6 @@ export function withinWindow(events, now = new Date(), days = CALENDAR_WINDOW_DA
     })
     .sort(compareEvents);
 }
-
-// ------------------------------------------------------ GMCB meetings page ---
 
 const MEETING_LINE = new RegExp(
   `^(${WEEKDAY_PATTERN}),\\s+(${MONTH_PATTERN})\\s+(\\d{1,2}),\\s+(\\d{4})\\s*:\\s*(.+)$`,
@@ -260,9 +229,6 @@ function absoluteUrl(href, base) {
 
 const CALL_IN_LINE = /call-in|conference id|join the ms teams/i;
 
-// gmcboard.vermont.gov/{year}-meetings lists one bold line per meeting:
-// "Wednesday, October 7, 2026: Board meeting", sometimes with a linked
-// committee name and a "(2:00pm)" time. "NO BOARD MEETING" lines are skipped.
 export function parseGmcbMeetings(html, source) {
   const $ = cheerio.load(html);
   const events = [];
@@ -314,18 +280,12 @@ export function parseGmcbMeetings(html, source) {
   return events;
 }
 
-// ------------------------------------------- GMCB hospital budget schedule ---
-
 const TIMED_AGENDA_ITEM = /^(\d{1,2})(?::(\d{2}))?\s*-\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*-\s*(.+)$/i;
 const DAY_HEADING = new RegExp(
   `^(${WEEKDAY_PATTERN}),\\s+(${MONTH_PATTERN})\\s+(\\d{1,2}),\\s+(\\d{4})$`,
   "i",
 );
 
-// gmcboard.vermont.gov/hospital-budget-review-schedule has one heading per
-// hearing day and a bulleted agenda under it. Timed bullets ("12:15-2:30pm -
-// Hospital Budget Hearing: CVMC") become one event each. A day with no timed
-// bullets, such as a deliberation day, becomes one event from its "Agenda:" line.
 export function parseGmcbHospitalSchedule(html, source) {
   const $ = cheerio.load(html);
   const events = [];
@@ -387,8 +347,6 @@ export function parseGmcbHospitalSchedule(html, source) {
   return events;
 }
 
-// ----------------------------------------------- GMCB public comment page ---
-
 const COMMENT_DEADLINE = new RegExp(
   `\\b(?:accept(?:ed|ing|s)?|open)\\b[^.;]{0,100}?\\b(?:until|through)\\s+(?:(${WEEKDAY_PATTERN}),?\\s+)?(${MONTH_PATTERN})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s*(\\d{4}))?`,
   "i",
@@ -398,10 +356,6 @@ const COMMENT_FORUM = new RegExp(
   "i",
 );
 
-// gmcboard.vermont.gov/board/comment keeps one accordion per comment period,
-// and the prose names the deadline: "Public comments will be accepted until
-// Monday, October 5, 2026." Only two sentence patterns are read, and only when
-// the date resolves to a real day (year written, or weekday that fixes it).
 export function parseGmcbPublicComment(html, source, now = new Date()) {
   const $ = cheerio.load(html);
   const events = [];
@@ -451,10 +405,6 @@ export function parseGmcbPublicComment(html, source, now = new Date()) {
   return events;
 }
 
-// ------------------------------------------------------------ Legislature ---
-
-// Committees a health care team follows. Interim meetings are few, so a broad
-// name match keeps the list short without missing the ones that matter.
 export const LEGISLATURE_COMMITTEE_PATTERN =
   /health|human services|medicaid|hospital|insurance|fiscal|administrative rules/i;
 
@@ -463,9 +413,6 @@ const LEGISLATURE_DATE = new RegExp(
   "i",
 );
 
-// legislature.vermont.gov/committee/loadAllMeetings/{session} is the JSON the
-// site's own scheduled-meetings table loads. Rows carry a long date string,
-// a start time (or a slot number outside session), and the committee name.
 export function parseLegislatureMeetings(jsonText, source) {
   const payload = JSON.parse(jsonText);
   if (!Array.isArray(payload?.data)) {
@@ -479,7 +426,6 @@ export function parseLegislatureMeetings(jsonText, source) {
     const date = resolveDate({ weekday: day[1], month: day[2], day: day[3], year: day[4] });
     if (!date) continue;
 
-    // Outside session StartTime is a slot number such as 1, which is not a time.
     const clock = clean(row.StartTime).match(/^(\d{1,2}):(\d{2})\s*([AP])M$/i);
     const room = row.RoomNbr
       ? `Room ${clean(row.RoomNbr)}${row.Room ? ` (${clean(row.Room)})` : ""}, ${clean(row.BuildingName) || "State House"}`
@@ -500,18 +446,11 @@ export function parseLegislatureMeetings(jsonText, source) {
   return events;
 }
 
-// Vermont sessions are keyed by their even-numbered second year.
 function sessionKeyFor(dateOrYear) {
   const year = Number(String(dateOrYear).slice(0, 4));
   return year % 2 === 0 ? year : year + 1;
 }
 
-// ------------------------------------------- State agency meetings (ICS) ---
-
-// Meetings on the state's published agency calendar that bear on health care
-// finance and policy. The Green Mountain Care Board's own entries are left out
-// on purpose: that calendar holds placeholder biweekly board meetings that
-// disagree with the Board's page, which is authoritative.
 export const STATE_MEETING_INCLUDE =
   /blueprint|payment reform|drug utilization|primary health care|VEHBFA|medicaid|DVHA|hospital|health (?:care|insurance)|AI in medicine|rate review|certificate of need/i;
 export const STATE_MEETING_EXCLUDE =
@@ -542,9 +481,6 @@ function parseIcsEvents(text) {
   return events;
 }
 
-// A DTSTART or DTEND to a Vermont date and time. Exchange writes
-// "TZID=Eastern Standard Time" for Vermont wall-clock times, UTC values end in
-// Z, and all-day events use VALUE=DATE. Any other zone is not read.
 function icsMoment(prop) {
   if (!prop) return null;
   const value = prop.value.trim();
@@ -577,8 +513,6 @@ function agencyUrl(description, fallback) {
   return fallback;
 }
 
-// The description opens with the agency name and site, then the times, then
-// "Meeting Location:" and Teams joining details that stay out of the page.
 function agencyBody(description, title) {
   const head = description.split(/Meeting Location:|Additional Details:/i)[0];
   return clean(
@@ -603,7 +537,6 @@ export function parseStateMeetingsIcs(text, source) {
   const events = [];
   for (const props of vevents) {
     const title = clean(unescapeIcsText(props.SUMMARY?.value || ""));
-    // Recurring series masters are not expanded; only dated instances are read.
     if (!title || props.RRULE || /CANCEL/i.test(props.STATUS?.value || "")) continue;
     if (!STATE_MEETING_INCLUDE.test(title) || STATE_MEETING_EXCLUDE.test(title)) continue;
     const start = icsMoment(props.DTSTART);
@@ -623,11 +556,6 @@ export function parseStateMeetingsIcs(text, source) {
   return events;
 }
 
-// --------------------------------------------------------------- sources ---
-
-// The verified sources, in fetch order. The Board's per-year pages are named
-// for the year in their path, so the list is built from the run date. A page
-// for a year that has not started may not exist yet, which is not a failure.
 export function calendarSources(now = new Date()) {
   const today = todayInVermont(now);
   const thisYear = Number(today.slice(0, 4));
@@ -678,8 +606,6 @@ export function calendarSources(now = new Date()) {
   return sources;
 }
 
-// Fetches every source once. A failed source is recorded and contributes no
-// fresh events; the caller decides what to keep in its place.
 export async function collectCalendarEvents({
   now = new Date(),
   sources = calendarSources(now),
@@ -715,8 +641,6 @@ export async function collectCalendarEvents({
   return results;
 }
 
-// Fresh events from working sources, plus the previous run's events for any
-// source that failed. Returns the public document.
 export function buildCalendar(results, { now = new Date(), previous = null } = {}) {
   const previousSources = new Map((previous?.sources || []).map((s) => [s.name, s]));
   const events = [];
@@ -756,9 +680,6 @@ export function buildCalendar(results, { now = new Date(), previous = null } = {
   };
 }
 
-// ------------------------------------------------------------------ ICS ---
-
-// RFC 5545 TEXT values: backslash, semicolon, comma, and newlines.
 export function escapeIcsText(value) {
   return String(value ?? "")
     .replace(/\\/g, "\\\\")
@@ -767,8 +688,6 @@ export function escapeIcsText(value) {
     .replace(/\r\n|\r|\n/g, "\\n");
 }
 
-// Content lines fold at 75 octets with CRLF and a leading space. Folding by
-// code point keeps a multi-byte character from being split across lines.
 export function foldIcsLine(line) {
   const encoder = new TextEncoder();
   if (encoder.encode(line).length <= 75) return line;
@@ -794,8 +713,6 @@ function icsStamp(ms) {
   return new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 }
 
-// A short stable hash so an event keeps its UID from run to run and a
-// subscriber's calendar updates it in place instead of duplicating it.
 function stableId(text) {
   let hash = 0x811c9dc5;
   for (const char of text) {
@@ -841,8 +758,6 @@ export function buildIcs(events, { now = new Date() } = {}) {
   return `${lines.map(foldIcsLine).join("\r\n")}\r\n`;
 }
 
-// ------------------------------------------------------------ the run ---
-
 async function loadPreviousCalendar(jsonPath) {
   try {
     const previous = JSON.parse(await readText(jsonPath));
@@ -852,9 +767,6 @@ async function loadPreviousCalendar(jsonPath) {
   }
 }
 
-// Fetches the sources, merges with the previous calendar for any that failed,
-// and writes calendar.json and calendar.ics. Never throws: a calendar problem
-// must not fail the feed run, so an unexpected error is logged and reported.
 export async function generateCalendar({
   now = new Date(),
   outputDir = path.resolve(process.cwd(), "site"),

@@ -1,16 +1,12 @@
-// Tests for mail/d1-retry.js: D1 overload errors are retried with back-off,
-// everything else is thrown at once, and a lasting overload is rethrown.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isD1Overload, withD1Retry } from "../mail/d1-retry.js";
 
-// The error D1 threw in CERULEAN-NEWS-3, with its chained cause.
 const accountOverload = () =>
   new Error("D1_ERROR: Your account is generating too much load on D1 DBs. Please back off and try again later.", {
     cause: new Error("Your account is generating too much load on D1 DBs. Please back off and try again later."),
   });
 
-// A fake D1 whose calls fail with the queued errors before succeeding.
 function fakeD1(failures = []) {
   const calls = [];
   const next = (result) => {

@@ -1,12 +1,3 @@
-// Storyline tracking: ongoing subjects the timelines page follows over time.
-//
-// data/storylines.json defines them for tracking only. It carries no scoring
-// notes; those live in data/coverage-context.json, which the communications
-// team owns and summaries.js reads. This module tags items with the storylines
-// they belong to and rolls them up into weekly volume and brand sentiment.
-//
-// The file is read once at startup. A missing or malformed file simply means no
-// storylines, because a broken tracking file must never stop the run.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { writeText } from "./fsx.js";
@@ -22,8 +13,6 @@ function lowerTerms(value) {
     .filter(Boolean);
 }
 
-// Keeps the well-formed entries and drops the rest, so one bad entry cannot
-// take the others down. Ids must be unique because items are tagged by id.
 export function normalizeStorylines(doc) {
   const entries = Array.isArray(doc?.storylines) ? doc.storylines : [];
   const seen = new Set();
@@ -66,8 +55,6 @@ export function getStorylines() {
   return STORYLINES;
 }
 
-// A Worker has no filesystem, so it can hand in the same document from its own
-// storage. Tests use it to swap definitions.
 export function setStorylines(doc) {
   STORYLINES = normalizeStorylines(doc);
   return STORYLINES;
@@ -85,9 +72,6 @@ function itemDateKey(item) {
   return date ? date.toISOString().slice(0, 10) : "";
 }
 
-// Ids of the storylines an item belongs to, in definition order. A story with
-// no usable date cannot satisfy a storyline's start date, so it stays out of
-// those.
 export function storylinesForItem(item, storylines = STORYLINES) {
   const haystack = itemHaystack(item);
   if (!haystack) {
@@ -104,7 +88,6 @@ export function storylinesForItem(item, storylines = STORYLINES) {
     .map((entry) => entry.id);
 }
 
-// Weeks start on Monday, in UTC, and are keyed by that Monday's date.
 export function weekStart(date) {
   const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
@@ -117,12 +100,6 @@ function nextWeek(key) {
   return day.toISOString().slice(0, 10);
 }
 
-// Per-storyline weekly counts and brand sentiment. Weeks run unbroken from the
-// first story to the current week, so a quiet week is a zero rather than a gap.
-// Sentiment counts only scored brand press coverage, the same set the trends
-// page scores. Stories with no date are listed last, counted in `undated`, and
-// left out of the weeks. Each storyline also carries its stories, newest first,
-// so the page reads one file and its list always agrees with its strip.
 export function buildStorylinesSummary(items, now = new Date(), storylines = STORYLINES) {
   const visible = items.filter((item) => item.relevant !== false);
   const currentWeek = weekStart(now);

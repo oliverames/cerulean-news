@@ -1,16 +1,3 @@
-// Cerulean News mail Worker: email subscriptions and delivery.
-//
-// A separate Worker from the parked fetch-relay build in worker/. It owns
-// cerulean.news/api/mail/*, keeps subscribers in D1, sends through the
-// Cloudflare Email Service `send_email` binding, and fetches the content it
-// mails from the public site (digest.json, alerts.json, reports/latest-email.json).
-//
-// Everything that decides something is an exported pure function or takes its
-// dependencies through `ctx` ({ env, cfg, db, email, fetch, now, log }), so the
-// tests can drive it with fakes. The default export is the thin Workers shell.
-// Team sign-in and feedback votes live in team.js, which imports the helpers
-// it shares from this file and is routed to from handleRequest below.
-
 import * as Sentry from "@sentry/cloudflare";
 import { sentryOptions } from "../worker/sentry.js";
 import { handleTeamRequest, teamHousekeeping } from "./team.js";
@@ -35,12 +22,10 @@ export const LIST_IDS = Object.freeze(Object.keys(LISTS));
 export const DISCLAIMER =
   "You subscribed at cerulean.news. Cerulean News is not affiliated with Blue Cross and Blue Shield of Vermont.";
 
-// These must match [triggers] crons in wrangler.toml (a test checks).
 export const CRON_ALERTS = "*/30 * * * *";
 export const CRON_DIGEST = "5 11 * * *";
 export const CRON_MONTHLY = "5 13 1 * *";
 
-// Minutes past midnight UTC of a "minute hour ..." cron string.
 function cronMinutes(cron) {
   const [minute, hour] = cron.split(" ").map(Number);
   return hour * 60 + minute;
@@ -61,15 +46,10 @@ export function settings(env = {}) {
     from: String(env.MAIL_FROM || "news@cerulean.news"),
     fromName: String(env.MAIL_FROM_NAME || "Cerulean News"),
     confirmTtlSec: num(env.CONFIRM_TTL_HOURS, 48) * HOUR,
-    // Unsubscribe and preferences links must keep working for as long as an
-    // old email might sit in an inbox.
     manageTtlSec: num(env.MANAGE_TTL_DAYS, 1095) * DAY,
     subscribeLimitPerHour: num(env.SUBSCRIBE_LIMIT_PER_HOUR, 5),
     confirmCooldownSec: num(env.CONFIRM_COOLDOWN_MINUTES, 10) * 60,
     confirmationsPerDay: num(env.MAX_CONFIRMATIONS_PER_DAY, 300),
-    // D1 allows 1,000 queries and Workers 10,000 subrequests per invocation.
-    // Each delivery costs two D1 queries (claim, then outcome) and one send, so
-    // 250 leaves wide headroom. A larger list is finished by the next tick.
     maxSendsPerRun: num(env.MAX_SENDS_PER_RUN, 250),
     concurrency: Math.min(5, Math.floor(num(env.SEND_CONCURRENCY, 4))),
     maxAttempts: Math.floor(num(env.MAX_SEND_ATTEMPTS, 3)),
@@ -79,9 +59,6 @@ export function settings(env = {}) {
       alerts: num(env.ALERTS_MAX_AGE_HOURS, 12),
     },
     fetchTimeoutMs: num(env.CONTENT_FETCH_TIMEOUT_MS, 15000),
-    // Team sign-in and feedback (team.js). A sign-in link is short lived and a
-    // session lasts two weeks. Sign-in reuses the subscribe limits per IP and
-    // per address, and adds a site-wide daily ceiling on sign-in emails.
     signinLinkTtlSec: num(env.SIGNIN_LINK_MINUTES, 15) * 60,
     sessionTtlSec: num(env.SESSION_DAYS, 14) * DAY,
     signinsPerDay: num(env.MAX_SIGNINS_PER_DAY, 100),
@@ -91,13 +68,9 @@ export function settings(env = {}) {
   };
 }
 
-// ---------------------------------------------------------------- validation
-
 const LOCAL_PART = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/;
 const DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-// Returns the lowercased address, or null when it is not a plain, deliverable
-// looking ASCII address. Rejects anything that could carry a header injection.
 export function normalizeEmail(input) {
   if (typeof input !== "string") {
     return null;
@@ -128,8 +101,6 @@ export function normalizeEmail(input) {
   return email;
 }
 
-// Returns an ordered, de-duplicated array of known list ids, or null when the
-// input is not a list of known ids. An empty selection returns [].
 export function normalizeLists(input) {
   const raw = Array.isArray(input) ? input : typeof input === "string" ? [input] : null;
   if (!raw) {
@@ -154,8 +125,6 @@ export function maskEmail(email) {
   return `${local.slice(0, 1)}***@${domain}`;
 }
 
-// ------------------------------------------------------------------- tokens
-
 const encoder = new TextEncoder();
 
 function toBase64Url(bytes) {
@@ -178,10 +147,6 @@ function hmacKey(secret, usages) {
   return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, usages);
 }
 
-// A token is base64url(JSON payload) + "." + base64url(HMAC-SHA256 of that
-// first part). The payload is { p: purpose, e: email, x: expiry (Unix
-// seconds), n?: nonce }. The purpose stops a confirmation link from acting as
-// an unsubscribe link and the reverse.
 export async function signToken(secret, payload) {
   const body = toBase64Url(encoder.encode(JSON.stringify(payload)));
   const key = await hmacKey(secret, ["sign"]);
@@ -189,9 +154,6 @@ export async function signToken(secret, payload) {
   return `${body}.${toBase64Url(new Uint8Array(signature))}`;
 }
 
-// Returns { ok: true, payload } or { ok: false, reason } where reason is
-// "malformed", "signature", "purpose", or "expired". Signature checking uses
-// SubtleCrypto's verify, which compares in constant time.
 export async function verifyToken(secret, token, { purpose, nowSec }) {
   if (typeof token !== "string" || token.length === 0 || token.length > 1024) {
     return { ok: false, reason: "malformed" };
@@ -229,15 +191,11 @@ export async function verifyToken(secret, token, { purpose, nowSec }) {
   return { ok: true, payload };
 }
 
-// ------------------------------------------------------------- rate limiting
-
 export async function hashIp(secret, ip) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(`${secret}|ip|${ip}`));
   return [...new Uint8Array(digest)].slice(0, 16).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// Fixed-window counter in D1. Counts the attempt, then reports whether it is
-// still within the limit.
 export async function hitRateLimit(db, key, { limit, windowSec, nowSec }) {
   const windowStart = Math.floor(nowSec / windowSec) * windowSec;
   const row = await db
@@ -250,8 +208,6 @@ export async function hitRateLimit(db, key, { limit, windowSec, nowSec }) {
   const count = Number(row?.count ?? 1);
   return { allowed: count <= limit, count, retryAfterSec: Math.max(1, windowStart + windowSec - nowSec) };
 }
-
-// ------------------------------------------------------------------- emails
 
 export function escapeHtml(value) {
   return String(value)
@@ -289,9 +245,6 @@ function appendHtml(html, block) {
   return closing === -1 ? html + block : html.slice(0, closing) + block + html.slice(closing);
 }
 
-// Builds the message object for env.EMAIL.send(). Every message, whatever its
-// list, carries a personal unsubscribe link and preferences link in both parts,
-// the RFC 8058 one-click headers, and the disclaimer line.
 export async function buildEmail(ctx, { to, subject, html, text, listId, transactional = false }) {
   const { cfg } = ctx;
   const nowSec = Math.floor(ctx.now() / 1000);
@@ -344,7 +297,6 @@ export function buildConfirmationContent(confirmUrl, lists) {
   return { subject: "Confirm your Cerulean News subscription", html, text };
 }
 
-// Never throws. Resolves { ok: true, messageId } or { ok: false, code, message }.
 export async function sendEmail(ctx, message) {
   try {
     const result = await ctx.email.send(message);
@@ -354,11 +306,6 @@ export async function sendEmail(ctx, message) {
   }
 }
 
-// "suppressed": the address is on Email Service's suppression list (only
-//   thrown while "Drop suppressed recipients" is off). Skip it, try next time.
-// "stop": the problem is ours or the platform's limit, not the recipient's,
-//   so sending more would fail the same way. Halt the batch and resume later.
-// "failed": this recipient failed; count an attempt and carry on.
 const STOP_CODES = new Set([
   "E_RATE_LIMIT_EXCEEDED",
   "E_DAILY_LIMIT_EXCEEDED",
@@ -381,8 +328,6 @@ export function classifySendError(error) {
   }
   return STOP_CODES.has(code) ? "stop" : "failed";
 }
-
-// ------------------------------------------------------------ content fetch
 
 export async function fetchContent(ctx, path) {
   const url = `${ctx.cfg.siteUrl}${path}`;
@@ -440,8 +385,6 @@ function checkFresh(name, generatedAt, nowMs, maxAgeHours) {
   return { time };
 }
 
-// Each parser returns { ok: true, content: { key, subject, html, text } } or
-// { ok: false, reason, quiet? }. The key is what the send log dedupes on.
 export function parseDigest(json, { nowMs, cfg }) {
   const bodyError = checkBody("digest.json", json);
   if (bodyError) {
@@ -482,8 +425,6 @@ export function parseMonthly(json, { nowMs }) {
   if (!match) {
     return { ok: false, reason: "latest-email.json month must look like 2026-09" };
   }
-  // The report is sent on the 1st for the month that just ended. Accept the
-  // current or previous month and nothing older.
   const now = new Date(nowMs);
   const index = (year, month) => year * 12 + month;
   const current = index(now.getUTCFullYear(), now.getUTCMonth() + 1);
@@ -500,17 +441,12 @@ export const CONTENT_SOURCES = Object.freeze({
   monthly: { path: "/reports/latest-email.json", parse: parseMonthly },
 });
 
-// ----------------------------------------------------------------- delivery
-
 const CANDIDATES_FROM =
   "FROM subscriptions x JOIN subscribers s ON s.id = x.subscriber_id " +
   "LEFT JOIN sends d ON d.subscriber_id = s.id AND d.list = x.list AND d.content_key = ? " +
   "WHERE x.list = ? AND s.status = 'active' " +
   "AND (d.subscriber_id IS NULL OR (d.status = 'failed' AND d.attempts < ?))";
 
-// Inserts the claim, or takes over a retryable failed row. RETURNING yields a
-// row only when this run got the claim, so no row means another run already
-// claimed or finished this delivery.
 const CLAIM_SQL =
   "INSERT INTO sends (subscriber_id, list, content_key, status, attempts, created_at, updated_at) " +
   "VALUES (?, ?, ?, 'sending', 1, ?, ?) " +
@@ -572,7 +508,6 @@ async function deliverOne(ctx, list, content, row, stats) {
       await settle("suppressed", { error: errorText(result) });
     } else if (kind === "stop") {
       stats.stopped = `${result.code}: ${result.message}`.slice(0, 200);
-      // Not this recipient's fault, so it keeps its attempt.
       await settle("failed", { error: errorText(result), release: true });
     } else {
       stats.failed += 1;
@@ -584,16 +519,10 @@ async function deliverOne(ctx, list, content, row, stats) {
       ctx.log("warn", "send failed", { list, key: content.key, to: maskEmail(row.email), code: result.code });
     }
   } catch (error) {
-    // The message may already be out. The row stays "sending", which is never
-    // retried, so the worst case is a missed email and never a duplicate.
     ctx.log("error", "could not record a send outcome", { list, key: content.key, error: String(error?.message ?? error) });
   }
 }
 
-// Sends `content` to every active subscriber of `list` that has not had this
-// content_key yet, up to budget.remaining sends. One recipient failing never
-// stops the others. Halts early only on a platform limit or a problem that
-// would hit every recipient. Records progress in `jobs` so a later tick resumes.
 export async function deliverList(ctx, list, content, budget) {
   const { db, cfg } = ctx;
   const stats = {
@@ -651,8 +580,6 @@ export async function deliverList(ctx, list, content, budget) {
   return stats;
 }
 
-// Fetches one list's content and delivers it. A failed or missing fetch, or
-// content that fails its contract, sends nothing and logs why.
 export async function runList(ctx, list, budget) {
   const source = CONTENT_SOURCES[list];
   const fetched = await fetchContent(ctx, source.path);
@@ -668,18 +595,12 @@ export async function runList(ctx, list, budget) {
   return deliverList(ctx, list, parsed.content, budget);
 }
 
-// The digest and monthly report each have one cron time, and the site may not
-// have published yet when it fires. Every 30-minute tick after that time keeps
-// trying until the day's (or month's) send has finished.
 export async function needsCatchUp(ctx, list) {
   const now = new Date(ctx.now());
   const nowSec = Math.floor(ctx.now() / 1000);
   const minutes = now.getUTCHours() * 60 + now.getUTCMinutes();
   let windowOpen = false;
   let since = 0;
-  // Windows follow the cron constants, so moving the digest an hour for
-  // daylight saving time moves its catch-up window too. Catch-up starts on the
-  // first tick after the scheduled run and never before it.
   if (list === "digest") {
     const start = cronMinutes(CRON_DIGEST) + 25;
     windowOpen = minutes >= start && minutes < start + 330;
@@ -703,7 +624,6 @@ export async function housekeeping(ctx) {
   const nowSec = Math.floor(ctx.now() / 1000);
   await ctx.db.batch([
     ctx.db.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(nowSec - 2 * DAY),
-    // Addresses that never confirmed are not kept.
     ctx.db
       .prepare("DELETE FROM subscribers WHERE status = 'pending' AND confirmed_at IS NULL AND created_at < ?")
       .bind(nowSec - 30 * DAY),
@@ -733,8 +653,6 @@ export async function runScheduled(ctx, cron) {
   }
   return results;
 }
-
-// -------------------------------------------------------------------- pages
 
 const PAGE_CSS = `
 :root{--fg:#111;--muted:#555;--link:#00c;--visited:#551a8b;--rule:#ccc;--surface:#f5f8fc;--bar-1:#0033a0;--bar-2:#111;--bar-3:#418fde;--bg:#fff}
@@ -802,7 +720,6 @@ export function wantsJson(request) {
   return accept.includes("application/json") || type.includes("application/json");
 }
 
-// One place that answers in the form the caller asked for.
 export function reply(ctx, request, status, { title, heading, message, extraHtml = "", json = {} }, extraHeaders = {}) {
   if (wantsJson(request)) {
     return jsonResponse(status, { ok: status < 400, message, ...json }, extraHeaders);
@@ -817,7 +734,6 @@ export function reply(ctx, request, status, { title, heading, message, extraHtml
 
 const MAX_BODY_CHARS = 8192;
 
-// Reads a JSON or form-encoded body into a plain object; null if unreadable.
 export async function readBody(request) {
   const length = Number(request.headers.get("content-length") || 0);
   if (length > MAX_BODY_CHARS) {
@@ -847,8 +763,6 @@ export async function readBody(request) {
   }
   return null;
 }
-
-// ---------------------------------------------------------------- endpoints
 
 export function nowSecOf(ctx) {
   return Math.floor(ctx.now() / 1000);
@@ -883,8 +797,6 @@ async function sendConfirmation(ctx, email, lists, nonce) {
   return sendEmail(ctx, message);
 }
 
-// POST /api/mail/subscribe. The response is identical whether or not the
-// address already exists, is suppressed, or was rate limited per address.
 export async function handleSubscribe(request, ctx) {
   const { cfg, db } = ctx;
   const origin = request.headers.get("origin");
@@ -906,7 +818,6 @@ export async function handleSubscribe(request, ctx) {
     });
   }
 
-  // A hidden field real visitors never fill. Answer like a success and do nothing.
   if (typeof body.website === "string" && body.website.trim() !== "") {
     return subscribeOk(ctx, request);
   }
@@ -950,13 +861,9 @@ export async function handleSubscribe(request, ctx) {
 
   const existing = await findSubscriber(ctx, email);
   if (existing?.confirm_sent_at && nowSec - existing.confirm_sent_at < cfg.confirmCooldownSec) {
-    // A confirmation went out moments ago. Send no more so the form cannot be
-    // used to mail-bomb an address, and answer as usual.
     return subscribeOk(ctx, request);
   }
 
-  // A daily ceiling on confirmation emails keeps a flood of sign-ups from using
-  // up the account's sending quota. It counts only emails about to be sent.
   const global = await hitRateLimit(db, "sub:global", { limit: cfg.confirmationsPerDay, windowSec: DAY, nowSec });
   if (!global.allowed) {
     return reply(
@@ -992,10 +899,7 @@ export async function handleSubscribe(request, ctx) {
   const sent = await sendConfirmation(ctx, email, lists, nonce);
   if (!sent.ok) {
     ctx.log("warn", "confirmation not sent", { to: maskEmail(email), code: sent.code });
-    // Allow an immediate retry.
     await db.prepare("UPDATE subscribers SET confirm_sent_at = NULL WHERE email = ?").bind(email).run();
-    // Anything about the recipient (suppressed, undeliverable) looks like
-    // success. Only our own trouble is reported.
     const ours = ["E_RATE_LIMIT_EXCEEDED", "E_DAILY_LIMIT_EXCEEDED", "E_INTERNAL_SERVER_ERROR", "E_SENDER_NOT_VERIFIED", "E_SENDER_DOMAIN_NOT_AVAILABLE"];
     if (ours.includes(sent.code)) {
       return reply(ctx, request, 503, {
@@ -1033,9 +937,6 @@ function invalidLink(ctx, request, what) {
   });
 }
 
-// GET /api/mail/confirm?token=. Single use: the newest confirmation link's
-// nonce must match. Repeat visits to a used link (mail scanners often open
-// links first) report "already confirmed" instead of an error.
 export async function handleConfirm(request, ctx, url) {
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers: BASE_HEADERS });
@@ -1094,9 +995,6 @@ async function unsubscribeEmail(ctx, email) {
   ]);
 }
 
-// GET or POST /api/mail/unsubscribe?token=. The POST is the RFC 8058 one-click
-// request a mail client sends for the List-Unsubscribe header. The token is the
-// credential, so the body is not required.
 export async function handleUnsubscribe(request, ctx, url) {
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers: BASE_HEADERS });
@@ -1141,9 +1039,6 @@ function preferencesForm(ctx, token, sub, current) {
   );
 }
 
-// GET shows the form. POST saves a list selection, or unsubscribes when the
-// selection is empty or action=unsubscribe. Changing lists needs no new
-// confirmation: the signed link already proves control of the mailbox.
 export async function handlePreferences(request, ctx, url) {
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers: BASE_HEADERS });
@@ -1259,7 +1154,6 @@ export async function handleRequest(request, ctx) {
       case "/api/mail/preferences":
         return await allow(["GET", "HEAD", "POST"], () => handlePreferences(request, ctx, url));
       default: {
-        // Team sign-in and feedback votes: /api/mail/team/* and /api/mail/feedback*.
         const team = await handleTeamRequest(request, ctx, url, path);
         return team || jsonResponse(404, { ok: false, error: "not_found" });
       }
@@ -1276,8 +1170,6 @@ export async function handleRequest(request, ctx) {
   }
 }
 
-// -------------------------------------------------------------------- shell
-
 function defaultLog(level, message, fields = {}) {
   const line = JSON.stringify({ level, message, ...fields });
   (level === "error" ? console.error : level === "warn" ? console.warn : console.log)(line);
@@ -1287,7 +1179,6 @@ export function makeContext(env, overrides = {}) {
   const ctx = {
     env,
     cfg: settings(env),
-    // Retries D1 overload errors with back-off; see d1-retry.js.
     db: withD1Retry(env.DB, {
       onRetry: ({ attempt, delayMs, error }) =>
         ctx.log("warn", "D1 overloaded, retrying", { attempt, delayMs, error: String(error?.message ?? error) }),
@@ -1297,15 +1188,12 @@ export function makeContext(env, overrides = {}) {
     fetch: (...args) => globalThis.fetch(...args),
     now: () => Date.now(),
     log: defaultLog,
-    // Set by the Workers shell so work that must not delay a response (the
-    // sign-in email) runs after it. Without it the work is awaited.
     defer: null,
     ...overrides,
   };
   return ctx;
 }
 
-// Wrapped for Sentry; see ../worker/sentry.js for what an event may and may not contain.
 export default Sentry.withSentry(sentryOptions("cerulean-news-mail"), {
   async fetch(request, env, executionContext) {
     return handleRequest(

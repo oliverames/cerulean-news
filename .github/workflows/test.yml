@@ -1,6 +1,3 @@
-# The publish workflow only runs tests on pushes to main; this gives pull
-# requests (including any future Dependabot PRs) the same test gate without
-# touching the deploy pipeline.
 name: Tests
 
 on:

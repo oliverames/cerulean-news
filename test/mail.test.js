@@ -1,7 +1,3 @@
-// Tests for the email subscription Worker in mail/. D1 is an in-memory SQLite
-// database (node:sqlite) behind the same prepare/bind/first/all/run/batch
-// surface, and it runs the real migration, so the SQL is exercised as written.
-// EMAIL and fetch are fakes. Nothing here touches the network or Cloudflare.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -37,7 +33,6 @@ try {
 }
 const needsSqlite = DatabaseSync ? {} : { skip: "node:sqlite needs Node 22.5 or newer" };
 
-// Every migration in order, the way `wrangler d1 migrations apply` runs them.
 const MIGRATION = readdirSync(new URL("../mail/migrations/", import.meta.url))
   .filter((name) => name.endsWith(".sql"))
   .sort()
@@ -47,8 +42,6 @@ const SECRET = "test-secret-with-plenty-of-length-0123456789";
 const SITE = "https://cerulean.news";
 const API = `${SITE}/api/mail`;
 const T0 = Date.parse("2026-09-29T11:05:00Z");
-
-// --------------------------------------------------------------------- fakes
 
 function createD1() {
   const sqlite = new DatabaseSync(":memory:");
@@ -240,8 +233,6 @@ async function assertCompliant(message, { to } = {}) {
 
 const sentTo = (t) => t.sent.map((message) => message.to);
 
-// ---------------------------------------------------------------- validation
-
 test("normalizeEmail accepts ordinary addresses and lowercases them", () => {
   assert.equal(normalizeEmail("  Oliver@Ames.Consulting "), "oliver@ames.consulting");
   assert.equal(normalizeEmail("first.last+news@sub.example.co"), "first.last+news@sub.example.co");
@@ -284,8 +275,6 @@ test("normalizeLists keeps known lists in a fixed order and rejects unknown ones
   assert.deepEqual(LIST_IDS, ["digest", "alerts", "monthly"]);
 });
 
-// -------------------------------------------------------------------- tokens
-
 test("tokens round-trip, and carry the purpose and expiry they were signed with", async () => {
   const nowSec = 1_800_000_000;
   const token = await signToken(SECRET, { p: "manage", e: "a@example.com", x: nowSec + 60 });
@@ -308,11 +297,9 @@ test("tampered tokens, wrong secrets, and junk are all rejected", async () => {
   const token = await signToken(SECRET, { p: "manage", e: "a@example.com", x: nowSec + 60 });
   const [body, signature] = token.split(".");
 
-  // Swap in a payload for a different address, keeping the old signature.
   const forgedBody = Buffer.from(JSON.stringify({ p: "manage", e: "victim@example.com", x: nowSec + 60 })).toString("base64url");
   assert.equal((await verifyToken(SECRET, `${forgedBody}.${signature}`, { purpose: "manage", nowSec })).reason, "signature");
 
-  // Flip one character of the signature.
   const flipped = signature.slice(0, -1) + (signature.endsWith("A") ? "B" : "A");
   assert.equal((await verifyToken(SECRET, `${body}.${flipped}`, { purpose: "manage", nowSec })).reason, "signature");
 
@@ -322,8 +309,6 @@ test("tampered tokens, wrong secrets, and junk are all rejected", async () => {
     assert.equal((await verifyToken(SECRET, junk, { purpose: "manage", nowSec })).ok, false, String(junk).slice(0, 20));
   }
 });
-
-// -------------------------------------------------------------- subscribe
 
 test("subscribe stores a pending row and sends a signed confirmation email", needsSqlite, async () => {
   const t = setup();
@@ -391,7 +376,6 @@ test("subscribe rate limits by hashed IP, per hour", needsSqlite, async () => {
   assert.ok(Number(blocked.headers.get("retry-after")) > 0);
   assert.equal(t.sent.length, 5, "the blocked attempt sent nothing");
 
-  // Another address is unaffected, and the window rolls over after an hour.
   const other = await call(t, request("/subscribe", { method: "POST", json: true, ip: "203.0.113.10", body: { email: "other@example.com", lists: ["digest"] } }));
   assert.equal(other.status, 200);
   t.clock.now += 3600 * 1000;
@@ -418,7 +402,7 @@ test("subscribe never reveals whether an address already exists", needsSqlite, a
   const freshBody = await fresh.text();
 
   await subscribeAndConfirm(t, "member@example.com", ["digest"]);
-  t.clock.now += 3600 * 1000; // past the resend cooldown
+  t.clock.now += 3600 * 1000;
   const active = await subscribe(t, "member@example.com", ["alerts"]);
   const cooling = await subscribe(t, "member@example.com", ["alerts"]);
 
@@ -426,10 +410,8 @@ test("subscribe never reveals whether an address already exists", needsSqlite, a
     assert.equal(response.status, fresh.status);
     assert.equal(await response.text(), freshBody);
   }
-  // The existing member is asked to confirm the change rather than being told.
   const confirmations = t.sent.filter((message) => message.to === "member@example.com");
   assert.equal(confirmations.length, 2);
-  // Their current subscription is untouched until they confirm.
   assert.deepEqual(rows(t, "SELECT list FROM subscriptions s JOIN subscribers b ON b.id = s.subscriber_id WHERE b.email = 'member@example.com'").map((r) => r.list), ["digest"]);
 });
 
@@ -455,7 +437,6 @@ test("subscribe hides recipient-side send failures but reports our own", needsSq
   t.email.behavior = () => ({ code: "E_DAILY_LIMIT_EXCEEDED" });
   const limited = await subscribe(t, "later@example.com");
   assert.equal(limited.status, 503);
-  // The failed send does not start the cooldown, so a retry is not blocked.
   t.email.behavior = () => null;
   assert.equal((await subscribe(t, "later@example.com")).status, 200);
   assert.equal(t.sent.at(-1).to, "later@example.com");
@@ -478,8 +459,6 @@ test("the plain HTML form works too, and answers with a page", needsSqlite, asyn
   assert.match(page, /Not affiliated/);
   assert.equal(rows(t, "SELECT pending_lists FROM subscribers")[0].pending_lists, "digest,alerts");
 });
-
-// ------------------------------------------------------------------ confirm
 
 test("confirm turns the pending row into subscriptions for the chosen lists", needsSqlite, async () => {
   const t = setup();
@@ -513,8 +492,6 @@ test("confirm rejects tampered, expired, wrong-purpose, and superseded links", n
   const link = urlIn(t.sent[0], "Confirm");
   const token = new URL(link).searchParams.get("token");
 
-  // Change significant signature bits. A fixed trailing replacement can
-  // already match, or change only ignored base64 padding bits.
   const [payload, signature] = token.split(".");
   const changedSignature = (signature[0] === "A" ? "B" : "A") + signature.slice(1);
   const tampered = await call(t, new Request(`${API}/confirm?token=${payload}.${changedSignature}`));
@@ -524,7 +501,6 @@ test("confirm rejects tampered, expired, wrong-purpose, and superseded links", n
   const manage = await signToken(SECRET, { p: "manage", e: "reader@example.com", x: Math.floor(T0 / 1000) + 999 });
   assert.equal((await call(t, new Request(`${API}/confirm?token=${manage}`))).status, 400, "an unsubscribe token cannot confirm");
 
-  // A newer request replaces the older link.
   t.clock.now += 11 * 60 * 1000;
   await subscribe(t, "reader@example.com", ["alerts"]);
   assert.equal((await call(t, new Request(link))).status, 400, "the superseded link no longer works");
@@ -532,7 +508,6 @@ test("confirm rejects tampered, expired, wrong-purpose, and superseded links", n
   assert.equal((await call(t, new Request(urlIn(t.sent.at(-1), "Confirm")))).status, 200);
   assert.deepEqual(rows(t, "SELECT list FROM subscriptions").map((r) => r.list), ["alerts"]);
 
-  // Expiry.
   t.clock.now += 11 * 60 * 1000;
   await subscribe(t, "reader@example.com", ["digest"]);
   const fresh = urlIn(t.sent.at(-1), "Confirm");
@@ -557,8 +532,6 @@ test("link scanners that send HEAD do not confirm or unsubscribe anyone", needsS
   assert.equal(rows(t, "SELECT status FROM subscribers")[0].status, "pending");
 });
 
-// -------------------------------------------------------------- unsubscribe
-
 test("the unsubscribe link removes every subscription", needsSqlite, async () => {
   const t = setup();
   const confirmation = await subscribeAndConfirm(t, "reader@example.com", ["digest", "alerts"]);
@@ -568,7 +541,6 @@ test("the unsubscribe link removes every subscription", needsSqlite, async () =>
   assert.match(await response.text(), /You are unsubscribed/);
   assert.equal(rows(t, "SELECT status FROM subscribers")[0].status, "unsubscribed");
   assert.equal(rows(t, "SELECT * FROM subscriptions").length, 0);
-  // Idempotent.
   assert.equal((await call(t, new Request(link))).status, 200);
 });
 
@@ -588,7 +560,6 @@ test("RFC 8058 one-click POST unsubscribes with no page interaction", needsSqlit
   assert.equal(response.status, 200);
   assert.equal(rows(t, "SELECT status FROM subscribers")[0].status, "unsubscribed");
 
-  // A later digest skips them.
   await runList(t.ctx, "digest", { remaining: 100 });
   assert.equal(t.sent.filter((message) => /digest/i.test(message.subject)).length, 0);
 });
@@ -613,8 +584,6 @@ test("unsubscribing an unknown address answers the same as a known one", needsSq
   const response = await call(t, new Request(`${API}/unsubscribe?token=${token}`, { method: "POST" }));
   assert.equal(response.status, 200);
 });
-
-// -------------------------------------------------------------- preferences
 
 test("preferences shows current lists and saves a new selection", needsSqlite, async () => {
   const t = setup();
@@ -641,7 +610,6 @@ test("preferences can unsubscribe, and an empty selection means the same", needs
   assert.equal((await post("action=unsubscribe")).status, 200);
   assert.equal(rows(t, "SELECT status FROM subscribers")[0].status, "unsubscribed");
 
-  // The same signed link can choose lists again, since it proves the mailbox.
   assert.equal((await post("lists=digest")).status, 200);
   assert.equal(rows(t, "SELECT status FROM subscribers")[0].status, "active");
   assert.equal((await post("")).status, 200);
@@ -658,8 +626,6 @@ test("preferences cannot activate an address that never confirmed", needsSqlite,
   assert.equal(rows(t, "SELECT status FROM subscribers")[0].status, "pending");
   assert.equal(rows(t, "SELECT * FROM subscriptions").length, 0);
 });
-
-// ----------------------------------------------------------------- delivery
 
 async function roster(t, entries) {
   for (const [email, lists] of entries) {
@@ -699,19 +665,16 @@ test("the same content is never sent to a subscriber twice", needsSqlite, async 
   await runList(t.ctx, "digest", { remaining: 100 });
   assert.equal(t.sent.length, 2);
 
-  // A rebuild later the same day keeps the same date key, so still nothing new.
   t.pages["/digest.json"] = digestJson({ generatedAt: "2026-09-29T15:00:00Z", subject: "Rebuilt digest" });
   t.clock.now = Date.parse("2026-09-29T16:00:00Z");
   await runList(t.ctx, "digest", { remaining: 100 });
   assert.equal(t.sent.length, 2);
 
-  // Tomorrow's digest is new.
   t.pages["/digest.json"] = digestJson({ generatedAt: "2026-09-30T10:30:00Z" });
   t.clock.now = Date.parse("2026-09-30T11:05:00Z");
   await runList(t.ctx, "digest", { remaining: 100 });
   assert.equal(t.sent.length, 4);
 
-  // Alerts dedupe on their stable id.
   t.pages["/alerts.json"] = alertsJson({ generatedAt: "2026-09-30T10:50:00Z" });
   await runList(t.ctx, "alerts", { remaining: 100 });
   await runList(t.ctx, "alerts", { remaining: 100 });
@@ -733,7 +696,7 @@ test("two overlapping runs cannot both send to the same person", needsSqlite, as
 test("every outgoing email carries the unsubscribe links, headers, text part, and disclaimer", needsSqlite, async () => {
   const t = setup();
   await roster(t, [["everything@example.com", ["digest", "alerts", "monthly"]]]);
-  await subscribe(t, "confirming@example.com", ["digest"]); // a confirmation email too
+  await subscribe(t, "confirming@example.com", ["digest"]);
   t.clock.now = Date.parse("2026-10-01T13:05:00Z");
   t.pages["/digest.json"] = digestJson({ generatedAt: "2026-10-01T10:30:00Z" });
   t.pages["/alerts.json"] = alertsJson({ generatedAt: "2026-10-01T12:50:00Z" });
@@ -745,7 +708,6 @@ test("every outgoing email carries the unsubscribe links, headers, text part, an
   for (const message of t.sent) {
     await assertCompliant(message);
   }
-  // The renderer's own markup survives; the footer sits inside the body.
   const digest = t.sent.find((message) => message.subject.startsWith("Cerulean digest"));
   assert.match(digest.html, /Three stories today\.<\/p>[\s\S]*Unsubscribe[\s\S]*<\/body>/);
   assert.equal(digest.headers["List-Id"], "Cerulean News digest <digest.cerulean.news>");
@@ -813,7 +775,6 @@ test("one failing recipient does not stop the others, and is retried a limited n
   assert.match(failed.error, /E_DELIVERY_FAILED/);
   assert.equal(rows(t, "SELECT status FROM jobs")[0].status, "partial");
 
-  // Next runs retry only the failure, up to the attempt cap.
   await runList(t.ctx, "digest", { remaining: 100 });
   await runList(t.ctx, "digest", { remaining: 100 });
   const [attempts] = rows(t, "SELECT attempts FROM sends WHERE status = 'failed'");
@@ -824,7 +785,6 @@ test("one failing recipient does not stop the others, and is retried a limited n
   assert.equal(t.sent.length, before);
   assert.equal(rows(t, "SELECT status FROM jobs")[0].status, "done");
 
-  // The recipient recovering later still gets no duplicate of what others got.
   t.email.behavior = () => null;
   await runList(t.ctx, "digest", { remaining: 100 });
   assert.equal(t.sent.length, 3);
@@ -839,7 +799,6 @@ test("a suppressed recipient is skipped and the rest are sent", needsSqlite, asy
   assert.equal(result.suppressed, 1);
   assert.equal(result.failed, 0);
   assert.equal(rows(t, "SELECT status FROM sends WHERE status = 'suppressed'").length, 1);
-  // Not retried for this digest, and they stay subscribed for the next one.
   await runList(t.ctx, "digest", { remaining: 100 });
   assert.equal(t.sent.length, 2);
   assert.equal(rows(t, "SELECT status FROM subscribers WHERE email = 'gone@example.com'")[0].status, "active");
@@ -883,7 +842,6 @@ test("the per-run cap spreads a large list across ticks", needsSqlite, async () 
   assert.equal(t.sent.length, 2);
   assert.equal(rows(t, "SELECT status FROM jobs")[0].status, "partial");
 
-  // The 30-minute ticks pick up where the digest run stopped.
   t.clock.now = Date.parse("2026-09-29T11:35:00Z");
   await runScheduled(t.ctx, CRON_ALERTS);
   assert.equal(t.sent.filter((m) => /digest/i.test(m.subject)).length, 4);
@@ -893,7 +851,6 @@ test("the per-run cap spreads a large list across ticks", needsSqlite, async () 
   assert.equal(t.sent.length, 5);
   assert.equal(rows(t, "SELECT status FROM jobs WHERE list = 'digest'")[0].status, "done");
 
-  // Finished: later ticks no longer fetch the digest.
   t.fetched.length = 0;
   t.clock.now = Date.parse("2026-09-29T12:35:00Z");
   await runScheduled(t.ctx, CRON_ALERTS);
@@ -959,8 +916,6 @@ test("deliverList reports what it did", needsSqlite, async () => {
   assert.equal(t.sent[0].html.startsWith("<p>h</p>"), true);
 });
 
-// ------------------------------------------------------------------ routing
-
 test("routing: unknown paths 404, wrong methods 405, and a missing secret fails closed", needsSqlite, async () => {
   const t = setup();
   assert.equal((await call(t, request("/nope"))).status, 404);
@@ -995,14 +950,9 @@ test("an unexpected database error becomes a generic 500 and is logged", needsSq
   assert.ok(t.logs.some((entry) => entry.level === "error"));
 });
 
-// ------------------------------------------------------------ configuration
-
 test("wrangler.toml matches the code: name, bindings, sender allowlist, route, and crons", () => {
   const toml = readFileSync(new URL("../mail/wrangler.toml", import.meta.url), "utf8");
   assert.match(toml, /^name = "cerulean-news-mail"$/m);
-  // The entry is a thin module that exports only the default handler; workerd
-  // treats every named export of the entry as an entrypoint, so pointing
-  // `main` at worker.js made `wrangler dev` reject CRON_ALERTS.
   assert.match(toml, /^main = "entry\.js"$/m);
   assert.match(toml, /\[\[d1_databases\]\]\s*\nbinding = "DB"/);
   assert.match(toml, /database_id = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/, "a real D1 id, not the placeholder");
@@ -1015,9 +965,6 @@ test("wrangler.toml matches the code: name, bindings, sender allowlist, route, a
 });
 
 test("the mail Worker entry exports only the default handler", async () => {
-  // workerd rejects any named entry export that is not a function or an
-  // ExportedHandler. worker.js keeps strings and helpers for these tests, so
-  // the entry must stay a bare re-export of the default handler.
   const entry = await import("../mail/entry.js");
   assert.deepEqual(Object.keys(entry), ["default"]);
   assert.equal(typeof entry.default, "object");
@@ -1046,7 +993,6 @@ test("the subscribe page has the form, the honeypot, the three lists, and a priv
   assert.match(page, /only your email address, the lists you chose, and a log of what we sent you/);
   assert.match(page, /<strong>Not affiliated\.<\/strong>/);
   assert.match(page, /max-width: 560px/);
-  // The site is light only, like the reader.
   assert.doesNotMatch(page, /prefers-color-scheme/);
 });
 

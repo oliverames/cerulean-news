@@ -1,6 +1,3 @@
-# Relay image. The only dependency is the Google News URL decoder, which has
-# to run here because its two calls to news.google.com are blocked from a
-# Worker exactly like the feeds are.
 FROM node:22-alpine
 
 WORKDIR /app

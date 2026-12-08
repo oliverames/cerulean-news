@@ -1,5 +1,3 @@
-// HTTP fetching with retries, size caps, per-domain politeness, and the
-// per-source collection pipeline.
 import { readText } from "./fsx.js";
 import { finalUrlFrom, proxiedRequest } from "./egress.js";
 import {
@@ -28,18 +26,10 @@ const REQUEST_TIMEOUT_MS = parsePositiveInteger(
   process.env.RSS_TIMEOUT_MS,
   12000,
 );
-// Sources fetched in parallel. Kept modest: most sources are distinct
-// domains, and throttleRequest keeps same-domain or shared-platform requests
-// apart regardless.
 const SOURCE_CONCURRENCY = parsePositiveInteger(
   process.env.RSS_SOURCE_CONCURRENCY,
   4,
 );
-// Every origin gets its declared Cache-Control freshness honored, not just
-// politeness-policy hosts — about half of production origins send max-age.
-// Non-policy origins are capped hard (one sends 31 days) so an absurd
-// max-age can defer a source by at most this window; read per call so
-// tests can exercise the dial.
 function globalCacheFreshnessCapMs() {
   return parseNonNegativeInteger(
     process.env.RSS_GLOBAL_CACHE_FRESHNESS_CAP_MS,
@@ -52,9 +42,6 @@ const MAX_FETCH_ATTEMPTS = parsePositiveInteger(
   process.env.RSS_FETCH_ATTEMPTS,
   3,
 );
-// Cap on decompressed response bytes. Feeds and article pages from these
-// outlets run well under 10 MB; the cap keeps one misbehaving or compromised
-// source from exhausting the Actions runner's memory mid-run.
 const MAX_RESPONSE_BYTES = parsePositiveInteger(
   process.env.RSS_MAX_RESPONSE_BYTES,
   10 * 1024 * 1024,
@@ -64,38 +51,23 @@ const PRIMARY_COOLDOWN_RATE_LIMITED_MS = 2 * 60 * 60 * 1000;
 const PRIMARY_COOLDOWN_ERROR_MS = 60 * 60 * 1000;
 
 const DOMAIN_QUEUES = new Map();
-// Politeness delay between request starts on the same domain. Note: before
-// the promise-chain rewrite this delay was unenforced under concurrency (a
-// race let workers slip through), which is why older runs looked faster.
-// Now that it works, it dominates run time when many uncached articles share
-// a domain; lower it here if run length ever matters more than politeness.
 const PER_DOMAIN_DELAY_MS = parseNonNegativeInteger(
   process.env.RSS_DOMAIN_DELAY_MS,
   1000,
 );
-// Retry-After can ask for hours; honoring that inside a run would hang a
-// fetch worker. Cap the in-run retry sleep — source cooldowns still honor
-// the full duration across runs (see cooldownDurationForError).
 const MAX_RETRY_SLEEP_MS = 15000;
 
-// Serialize request starts per domain: each caller awaits the previous
-// caller's slot, and the next slot opens one delay later. The get/set pair
-// below runs synchronously (no await between them), so concurrent callers
-// cannot grab the same slot — the previous timestamp-based check raced when
-// multiple workers hit the same domain at once.
 export async function throttleRequest(url, throttleGroup = "", throttleDelayMs) {
   let hostname = "";
   try {
     hostname = new URL(url).hostname;
   } catch {
-    return; // Unparseable URL: skip throttling, the fetch will fail anyway
+    return;
   }
   if (!hostname) {
     return;
   }
 
-  // An explicit per-source override wins; otherwise a host policy sets the
-  // pace, falling back to the global per-domain delay.
   const policy = politenessPolicyFor(url);
   const delayMs = parseNonNegativeInteger(
     throttleDelayMs ?? policy?.throttleDelayMs,
@@ -115,9 +87,6 @@ function charsetFromContentType(contentType = "") {
   return match ? match[1].toLowerCase() : "";
 }
 
-// Look for an XML prolog or HTML meta charset declaration in the first KB.
-// Latin-1 is byte-transparent, so the declaration survives the probe decode
-// whatever the real encoding is.
 function sniffCharsetFromBody(buffer) {
   const head = buffer.subarray(0, 1024).toString("latin1");
   const match =
@@ -134,12 +103,6 @@ function tryDecode(buffer, label, fatal = false) {
   }
 }
 
-// Small local outlets still serve ISO-8859-1/Windows-1252 feeds; decoding
-// those as UTF-8 mangles curly quotes and accented names into mojibake.
-// Precedence: BOM, then bytes that validate as UTF-8 (a header or prolog
-// mislabeling real UTF-8 as a legacy charset is far more common than legacy
-// text that happens to form valid UTF-8 sequences), then the declared or
-// document-sniffed charset.
 function decodeBodyBytes(buffer, declaredCharset = "") {
   if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
     return tryDecode(buffer, "utf-16le") ?? new TextDecoder().decode(buffer);
@@ -163,10 +126,6 @@ function decodeBodyBytes(buffer, declaredCharset = "") {
   return new TextDecoder().decode(buffer);
 }
 
-// Equivalent to response.text() (BOM handled by TextDecoder, charset taken
-// from the Content-Type header or the document's own declaration) but aborts
-// once the body exceeds maxBytes. Size errors are marked nonRetryable: a
-// too-large body will be too large on the next attempt too.
 export async function readResponseTextWithLimit(
   response,
   maxBytes = MAX_RESPONSE_BYTES,
@@ -212,9 +171,6 @@ export async function readResponseTextWithLimit(
   );
 }
 
-// Retry-After arrives as delta-seconds or as an HTTP date. Only an all-digit
-// value is delta-seconds — parseInt would otherwise read the leading number
-// out of a date form ("2026-07-05..." → 2026 seconds).
 function retryAfterMsFromHeader(value) {
   const trimmed = String(value ?? "").trim();
   if (!trimmed) {
@@ -249,11 +205,6 @@ async function discardResponseBody(response) {
   }
 }
 
-// RFC 9110 tells a server to ignore If-Modified-Since whenever If-None-Match
-// is present. Some origins (bluecrossvt.org among them) serve a weak ETag
-// they never actually validate against, so sending both turns a would-be 304
-// into a full body. preferLastModified records that verdict per URL once
-// we have observed it, and drops If-None-Match from then on.
 function conditionalRequestHeaders(conditional = {}) {
   const headers = {};
   const useEtag = conditional.etag && !conditional.preferLastModified;
@@ -266,23 +217,17 @@ function conditionalRequestHeaders(conditional = {}) {
   return headers;
 }
 
-// A 200 whose validators exactly match the ones we sent means the origin
-// declined to revalidate rather than that the page changed.
 function revalidationWasIneffective(response, conditional = {}) {
   if (!conditional.etag || !conditional.lastModified) {
     return false;
   }
   if (conditional.preferLastModified) {
-    return false; // Already down to one validator; nothing left to drop.
+    return false;
   }
   const { etag, lastModified } = responseHeaderState(response);
   return etag === conditional.etag && lastModified === conditional.lastModified;
 }
 
-// undici reports network-level failures as an opaque "fetch failed" and
-// hides the real reason (DNS refusal, TLS verification, connection reset)
-// in error.cause. Surface the code in the message so audit rows and logs
-// stay diagnosable without a debugger attached to the runner.
 function withCauseDetail(error) {
   const detail = error?.cause?.code || error?.cause?.message;
   if (!detail || String(error.message).includes(String(detail))) {
@@ -298,8 +243,6 @@ export async function fetchText(url, accept, options = {}) {
     throw new Error(`Crawling ${new URL(url).hostname} is disabled by policy`);
   }
   const now = options.now || new Date();
-  // A zero cap disables freshness deferral for non-policy origins; policy
-  // hosts keep their own nonzero caps from politeness.js.
   const freshCapMs = policy?.honorCacheControl
     ? policy.cacheFreshnessCapMs
     : globalCacheFreshnessCapMs();
@@ -327,8 +270,6 @@ export async function fetchText(url, accept, options = {}) {
         ...conditionalRequestHeaders(options.conditionalHeaders),
       };
 
-      // Hosts that refuse this runtime's IP range are relayed; everything
-      // else keeps its direct request unchanged.
       const request = proxiedRequest(url, headers);
       const response = await fetch(request.url, {
         headers: request.headers,
@@ -347,8 +288,6 @@ export async function fetchText(url, accept, options = {}) {
       }
 
       if (!response.ok) {
-        // Drain-close the unread body so the socket returns to the pool;
-        // an unconsumed error body pins its connection until GC.
         await discardResponseBody(response);
         const error = new Error(`HTTP ${response.status} while fetching ${url}`);
         error.status = response.status;
@@ -373,8 +312,6 @@ export async function fetchText(url, accept, options = {}) {
     } catch (error) {
       lastError = error;
 
-      // 429 and 408 are transient by definition; other 4xx responses will
-      // repeat on the next attempt, so don't burn time retrying them.
       const isRetryableClientStatus =
         error.status === 429 || error.status === 408;
       const isClientError =
@@ -385,9 +322,6 @@ export async function fetchText(url, accept, options = {}) {
 
       const retryDelayMs = error.retryAfterMs || 750 * attempt;
       if (retryDelayMs > MAX_RETRY_SLEEP_MS) {
-        // The server asked for a longer backoff than an in-run retry can
-        // honor; retrying sooner would just hammer it. Fail now — source
-        // cooldowns and the next scheduled run pick it up.
         break;
       }
       await sleep(retryDelayMs);
@@ -479,8 +413,6 @@ function feedHeaderStateFor(sourceState, url) {
 
 function updateFeedHeaderState(sourceState, url, result, now) {
   const previous = feedHeaderStateFor(sourceState, url);
-  // A 304 carries no body and often no validators; keep the ones we already
-  // hold rather than forgetting how to revalidate next run.
   const etag = result.etag || (result.notModified ? previous.etag : "") || "";
   const lastModified =
     result.lastModified || (result.notModified ? previous.lastModified : "") || "";
@@ -499,9 +431,6 @@ function updateFeedHeaderState(sourceState, url, result, now) {
   };
 }
 
-// True while the origin's own Cache-Control says the copy we last saw is
-// still good. Re-fetching inside that window is traffic the server already
-// told us it did not need.
 function cachedResponseStillFresh(sourceState, url, now) {
   const freshUntil = parseDate(feedHeaderStateFor(sourceState, url).freshUntil);
   return Boolean(freshUntil) && freshUntil.valueOf() > now.valueOf();
@@ -517,9 +446,6 @@ function activeCooldownUntil(sourceState, now) {
 
 function cooldownDurationForError(error) {
   if (Number.isFinite(error.retryAfterMs) && error.retryAfterMs > 0) {
-    // The cooldown persists in the audit JSON across runs; cap it so one
-    // clock-skewed server sending a far-future Retry-After date cannot
-    // park a primary feed for months.
     return Math.min(error.retryAfterMs, PRIMARY_COOLDOWN_FORBIDDEN_MS);
   }
   if (error.status === 403) {
@@ -711,18 +637,11 @@ function applySourceItemBounds(items, source, now) {
   return source.maxItems ? filteredItems.slice(0, source.maxItems) : filteredItems;
 }
 
-// A bounded source (e.g. the 2026 backfill search) whose maxPubDate has
-// passed can never contribute a new item: filterSourceItemsByDateWindow
-// would drop everything it returns, and everything inside the window is
-// already in the durable archive. Skip the fetch instead of making a dead
-// request every run.
 export function isSourceWindowClosed(source, now = new Date()) {
   const maxDate = parseDate(source.maxPubDate);
   return Boolean(maxDate) && maxDate.valueOf() <= now.valueOf();
 }
 
-// Fetch one source and return its items plus a result row. Never throws:
-// failures become an ok:false result so one broken source cannot stop a run.
 async function fetchItemsForSource(source, now, crawlState, metrics) {
   if (isSourceWindowClosed(source, now)) {
     console.log(`Skipped ${source.name}: date window closed`);
@@ -783,13 +702,7 @@ async function fetchItemsForSource(source, now, crawlState, metrics) {
         requireBrandMatch: !!source.requireBrandMatch,
       }));
     } else if (source.seedItemsPath) {
-      // Local, committed input rather than a fetch: no network, no throttle,
-      // and no failure mode that should ever mark the source unhealthy.
       feedUrl = source.seedItemsPath;
-      // Left relative rather than resolved against the working directory:
-      // Node resolves a relative read against cwd anyway, while a Worker has
-      // no real cwd and path.resolve() there produced "/bundle/data/...",
-      // which does not match the object key the seed is stored under.
       const raw = await readText(source.seedItemsPath);
       sourceItems = parseMediaTrackerSeedItems(raw, source);
       sourceItems = applySourceItemBounds(sourceItems, source, now);
@@ -876,10 +789,6 @@ async function fetchItemsForSource(source, now, crawlState, metrics) {
   }
 }
 
-// Sources fetch concurrently (most are independent domains; throttleRequest
-// keeps same-domain requests a second apart), but results are assembled in
-// source-list order so dedupeItems keeps the same first-seen winner
-// regardless of completion timing.
 export async function collectFeedItems(
   sources,
   now = new Date(),

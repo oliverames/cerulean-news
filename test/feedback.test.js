@@ -1,7 +1,3 @@
-// Tests for team feedback in the pipeline (src/feedback.js): fetching the
-// export, resolving several votes, applying drop, keep, and sentiment, undoing
-// them, and the Jev integration. Nothing here touches the network: fetch is a
-// stub and Jev is a fake callJev.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -53,8 +49,6 @@ const idOf = (item) => exampleId(item.link);
 const vote = (item, kind, label = null, at = "2026-09-29T10:00:00.000Z") => ({ item: idOf(item), vote: kind, label, at: Date.parse(at) });
 const ok = (votes) => ({ status: "ok", votes, invalid: 0 });
 const emptyState = () => ({ applied: {} });
-
-// ------------------------------------------------------------------- fetch
 
 function fakeFetch(handler) {
   const calls = [];
@@ -144,8 +138,6 @@ test("malformed vote rows are dropped and counted, never guessed at", () => {
   assert.throws(() => parseFeedbackExport(null));
 });
 
-// ----------------------------------------------------------------- resolve
-
 test("the latest vote wins, inclusion and sentiment are separate, and a tie keeps", () => {
   const story = brand(1);
   const resolved = resolveVotes([
@@ -161,8 +153,6 @@ test("the latest vote wins, inclusion and sentiment are separate, and a tie keep
   const tieOther = resolveVotes([vote(story, "keep"), vote(story, "drop")]).get(idOf(story));
   assert.equal(tieOther.inclusion.vote, "keep");
 });
-
-// ---------------------------------------------------------- apply and undo
 
 test("drop excludes the item like a human rejection, with its own reason", () => {
   const story = topic(1);
@@ -244,7 +234,6 @@ test("undoing a drop restores the item on the next run", () => {
   const story = topic(1);
   const state = emptyState();
   const first = applyTeamFeedback([story], ok([vote(story, "drop")]), state);
-  // The archive keeps the excluded copy, without the transient flag.
   const archived = { ...first.items[0] };
   delete archived.humanRejected;
   const again = applyTeamFeedback([archived], ok([vote(story, "drop")]), state);
@@ -345,8 +334,6 @@ test("team examples override the seed's label for a story and keep its context",
   assert.equal(mergeFeedbackExamples(seed, []), seed);
 });
 
-// -------------------------------------------------------- Jev integration
-
 const cutoff = "2026-09-21T18:00:00.000Z";
 const now = new Date("2026-09-29T12:00:00Z");
 const LABELS = ["positive", "neutral to positive", "neutral", "neutral to negative", "negative"];
@@ -376,7 +363,6 @@ test("Jev cannot drop a team keep, cannot relabel a team correction, and skips a
   const asked = [];
   const result = await applyJevRelevance(feedback.items, await jevOptions({
     feedbackExamples: feedback.examples,
-    // Jev is sure the kept story is out, and sure the corrected story is positive.
     callJev: async (request) => { asked.push(request.state.article.title); return request.state.article.title.includes("hospital") ? answer(0.02) : answer(0.98, "positive"); },
   }));
   assert.equal(result[0].relevant, true, "the keep stands against a confident exclusion");
@@ -411,8 +397,6 @@ test("team votes reach Jev as references", async () => {
   assert.match(shown, /"sentiment":"negative"/);
   assert.match(shown, /team feedback/);
 });
-
-// ------------------------------------------------------------- end to end
 
 test("the generator applies votes each run and undoes them when the vote goes", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "team-feedback-"));

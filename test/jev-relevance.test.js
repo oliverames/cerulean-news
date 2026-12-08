@@ -20,7 +20,6 @@ import {
   validateRelevanceRubric,
 } from "../src/jev-relevance.js";
 
-// The live API is never called from tests: every case below stubs the caller.
 function stubAnswers({ include, localAngle = 0.5, score = 3 } = {}) {
   return {
     model: "jev-1.13.0",
@@ -61,7 +60,6 @@ test("relevance rubric loads from disk and carries the three questions", async (
   assert.equal(rubric.questions.local_angle.type, "noul");
   assert.equal(rubric.questions.relevance.type, "score");
   assert.ok(rubric.questions.relevance.criteria.length >= 2);
-  // The wording lives in the rubric file, not in the module.
   assert.match(rubric.questions.include.instructions.question, /Cerulean News/);
   assert.match(rubric.questions.local_angle.instructions, /Vermont or New England/i);
 });
@@ -130,11 +128,6 @@ test("inclusion rules exclude another state's own program, market, lawsuit, or e
   );
   const include = request.questions.include;
 
-  // Oliver rejected Ohio Medicaid, Missouri premium, and Duke employee-plan
-  // stories that Jev had added as national policy (2026-09-24 Label Desk),
-  // then ruled out a single state's PBM lawsuit: national stories count only
-  // when the outcome would matter to a Vermont health insurer. Blue plans and
-  // the Blue Cross Blue Shield Association, which BCBSVT belongs to, stay in.
   for (const text of [include.instructions.rules, include.criteria.false]) {
     assert.match(text, /another state's own Medicaid/i);
     assert.match(text, /lawsuits/);
@@ -145,8 +138,6 @@ test("inclusion rules exclude another state's own program, market, lawsuit, or e
     assert.doesNotMatch(text, /national insurer or industry trend/);
     assert.match(text, /human-interest/);
   }
-  // The team's clip emails (2026-09-17 to 24) carry national FDA, CDC,
-  // vaccine, drug, cost, and health-politics news, so all of it qualifies.
   assert.match(include.instructions.priorities, /outcome reaches a Vermont health insurer/);
   for (const topic of [/vaccines/, /FDA decisions/, /public-health data/, /health politics/]) {
     assert.match(include.instructions.priorities, topic);
@@ -344,9 +335,7 @@ test("enforce mode applies confident verdicts and leaves the band alone", async 
   assert.equal(result[0].relevant, false);
   assert.match(result[0].reason, /^Outside the feed's editorial scope\.$/);
   assert.equal(result[0].jevRelevance.rubricVersion, "relevance-v2");
-  // Uncertainty band: untouched, including the object identity.
   assert.equal(result[1], items[1]);
-  // A model rejection may be reconsidered; deterministic exclusions are tested separately.
   assert.equal(result[2].relevant, true);
   assert.equal(result[3], items[3]);
 });

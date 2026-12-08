@@ -15,7 +15,6 @@ import {
 } from "../src/matching.js";
 import { buildJsonSummary } from "../src/outputs.js";
 
-// A published feed item, reduced to the fields the page reads.
 function story(overrides = {}) {
   return {
     link: "https://example.com/story",
@@ -54,10 +53,7 @@ test("each entity is defined by category or matched term, and a story can count 
     ),
     ["bcvt", "mvp", "uvm"],
   );
-  // A topic story that names no tracked organization counts for none.
   assert.deepEqual(entityKeysFor(story({ matchedTerms: ["Medicaid"] })), []);
-  // Blue Cross VT follows the category, so a bare "Blue Cross" the matcher
-  // demoted to a topic story is not counted as ours.
   assert.deepEqual(
     entityKeysFor(story({ matchedTerms: ["Blue Cross"] })),
     [],
@@ -68,7 +64,6 @@ test("only relevant press coverage counts", () => {
   assert.equal(isPressItem(bcvt()), true);
   assert.equal(isPressItem(bcvt({ relevant: false })), false);
   assert.equal(isPressItem(bcvt({ pubDate: null })), false);
-  // The insurer's own posts, by the published type and by the link.
   assert.equal(isPressItem(bcvt({ sourceType: "BlueCrossVT.org" })), false);
   assert.equal(
     isPressItem(
@@ -76,7 +71,6 @@ test("only relevant press coverage counts", () => {
     ),
     false,
   );
-  // Social and short-video items, and the Blues association's pages.
   assert.equal(isPressItem(bcvt({ sourceType: "Social" })), false);
   assert.equal(
     isPressItem(uvm({ link: "https://www.facebook.com/wcax/posts/1" })),
@@ -88,7 +82,6 @@ test("only relevant press coverage counts", () => {
   );
   assert.equal(isPressItem(bcvt({ link: "https://www.bcbs.com/news/x" })), false);
   assert.deepEqual(entityKeysFor(uvm({ sourceType: "Social" })), []);
-  // An outlet that merely has "x" in its name is still press.
   assert.equal(isPressItem(uvm({ link: "https://www.vtdigger.org/a" })), true);
 });
 
@@ -99,7 +92,6 @@ test("monthly counts and shares use the combined mention total", () => {
     bcvt({ matchedTerms: ["BCBSVT", "UVM Health"] }),
     uvm(),
     mvp({ pubDate: "2026-09-02T12:00:00.000Z" }),
-    // Excluded items must not move any count.
     bcvt({ sourceType: "BlueCrossVT.org" }),
     uvm({ relevant: false }),
   ]);
@@ -139,7 +131,6 @@ test("quiet months between coverage stay as zero rows with no share", () => {
 test("share of voice starts at January 2026 and marks no month incomplete", () => {
   assert.equal(SHARE_OF_VOICE_START, "2026-01");
   const months = monthlyShareOfVoice([
-    // Before the start: left out, and does not stretch the axis back.
     bcvt({ pubDate: "2025-12-20T00:00:00.000Z" }),
     uvm({ pubDate: "2025-11-05T00:00:00.000Z" }),
     bcvt({ pubDate: "2026-01-02T00:00:00.000Z" }),
@@ -155,15 +146,12 @@ test("share of voice starts at January 2026 and marks no month incomplete", () =
       ["2026-04", 1],
     ],
   );
-  // Quiet months stay as zero rows with no share, and nothing is flagged.
   assert.equal(months[1].shares.bcvt, null);
   assert.ok(months.every((m) => !("partial" in m)));
-  // Everything before the start is dropped entirely.
   assert.deepEqual(
     monthlyShareOfVoice([bcvt({ pubDate: "2025-12-31T23:00:00.000Z" })]),
     [],
   );
-  // A caller can move the start, as the trends page does not.
   assert.deepEqual(
     monthlyShareOfVoice(
       [bcvt({ pubDate: "2026-01-02T00:00:00.000Z" }), bcvt()],

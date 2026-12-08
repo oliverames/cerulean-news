@@ -1,5 +1,3 @@
-/* Password gate. A presentation gate, not access control: the feeds stay
-   public and the check runs in the browser. Restored 2026-09-28. */
 html:not(.authenticated) .page { display: none; }
 html:not(.authenticated),
 html:not(.authenticated) body { overflow: hidden; height: 100%; }

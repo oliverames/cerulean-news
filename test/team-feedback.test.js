@@ -1,6 +1,3 @@
-// Tests for team sign-in and feedback votes in the mail Worker (mail/team.js).
-// Same approach as mail.test.js: D1 is in-memory SQLite (node:sqlite) running
-// the real migrations, and EMAIL is a fake. Nothing touches the network.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -108,8 +105,6 @@ function setup({ env = {}, now = T0 } = {}) {
 }
 
 let ipCounter = 0;
-// Requests default to the site's own origin, the way the reader and the
-// Worker's own pages send them.
 function req(path, { method = "GET", body, form, headers = {}, cookie, origin = SITE, ip, json = true } = {}) {
   const init = { method, headers: { "cf-connecting-ip": ip ?? `203.0.113.${(ipCounter += 1)}`, ...headers } };
   if (origin) init.headers.origin = origin;
@@ -134,7 +129,6 @@ async function requestLink(t, address, options = {}) {
   return call(t, req("/team/signin", { method: "POST", body: { email: address }, ...options }));
 }
 
-// Signs in through the real flow: request, read the email, press the button.
 async function signIn(t, address) {
   const before = t.sent.length;
   const asked = await requestLink(t, address);
@@ -151,8 +145,6 @@ async function signIn(t, address) {
 
 const vote = (t, cookie, item, body, options = {}) =>
   call(t, req(`/feedback/${item}`, { method: "PUT", body, cookie, ...options }));
-
-// ---------------------------------------------------------------- identity
 
 test("teamIdentity accepts only the exact domain bcbsvt.com", () => {
   assert.equal(teamIdentity("Jane.Doe@BCBSVT.com"), "jane.doe@bcbsvt.com");
@@ -226,8 +218,6 @@ test("parseVote is strict about its fields", () => {
   assert.equal(readCookie(new Request("https://x.test"), SESSION_COOKIE), "");
 });
 
-// ----------------------------------------------------------------- sign-in
-
 test("sign-in emails only team-domain and admin addresses, and answers all alike", needsSqlite, async () => {
   const t = setup();
   const answers = [];
@@ -240,7 +230,6 @@ test("sign-in emails only team-domain and admin addresses, and answers all alike
   }
   assert.equal(answers[0].status, 200);
   assert.deepEqual(t.sent.map((message) => message.to).sort(), [ADMIN, "jane.doe@bcbsvt.com", "nobody@bcbsvt.com"].sort());
-  // The HTML form flow answers identically too.
   const html = await Promise.all(
     [TEAM2, "stranger2@example.com"].map(async (address) => (await requestLink(t, address, { json: false })).text()),
   );
@@ -305,7 +294,6 @@ test("a sign-in request needs the site's own origin and a real address", needsSq
   assert.equal((await requestLink(t, TEAM, { origin: null })).status, 403);
   assert.equal((await requestLink(t, TEAM, { origin: null, headers: { "sec-fetch-site": "same-origin" } })).status, 200);
   assert.equal((await requestLink(t, "not an address")).status, 400);
-  // A filled honeypot looks like success and sends nothing.
   const before = t.sent.length;
   const bot = await call(t, req("/team/signin", { method: "POST", body: { email: "bot@bcbsvt.com", website: "x" } }));
   assert.equal(bot.status, 200);
@@ -322,8 +310,6 @@ test("the sign-in form and link page are the site's light pages", needsSqlite, a
   assert.match(form.headers.get("referrer-policy"), /same-origin/);
   assert.match(form.headers.get("content-security-policy"), /default-src 'none'/);
 });
-
-// -------------------------------------------------------------- the link
 
 test("opening the link page does not use it up, and pressing the button does, once", needsSqlite, async () => {
   const t = setup();
@@ -388,8 +374,6 @@ test("a mail token can never become a session, and a session can never be a link
   const t = setup();
   await signIn(t, TEAM);
   const nowSec = Math.floor(T0 / 1000);
-  // Real confirm and manage tokens for a team address, and a forged one signed
-  // with the right secret but the wrong purpose.
   const foreign = await Promise.all(
     ["confirm", "manage", "team-link", "anything"].map((p) =>
       signToken(SECRET, { p, e: TEAM, n: "n".repeat(20), v: 0, x: nowSec + 3600 }),
@@ -399,12 +383,10 @@ test("a mail token can never become a session, and a session can never be a link
     const response = await call(t, req("/feedback", { cookie: `${SESSION_COOKIE}=${token}` }));
     assert.equal(response.status, 401, "not a session");
   }
-  // A session cookie is not a sign-in link either.
   const { cookie } = await signIn(t, TEAM2);
   const sessionToken = cookie.split("=")[1];
   const asLink = await call(t, req("/team/link", { method: "POST", form: { token: sessionToken } }));
   assert.equal(asLink.status, 400);
-  // The mail tokens the Worker itself issues verify only under their purpose.
   assert.equal((await verifyToken(SECRET, sessionToken, { purpose: "manage", nowSec })).ok, false);
   assert.equal((await verifyToken(SECRET, sessionToken, { purpose: "team-session", nowSec })).ok, true);
 });
@@ -426,7 +408,6 @@ test("a tampered, wrong-secret, or expired session is refused", needsSqlite, asy
 test("a signed-in stranger at another domain cannot be created by editing the cookie", needsSqlite, async () => {
   const t = setup();
   const nowSec = Math.floor(T0 / 1000);
-  // Signed with the real secret but naming an address that never signed in.
   const forged = await signToken(SECRET, { p: "team-session", e: "ghost@bcbsvt.com", v: 0, x: nowSec + 3600 });
   assert.equal((await call(t, req("/feedback", { cookie: `${SESSION_COOKIE}=${forged}` }))).status, 401);
 });
@@ -459,8 +440,6 @@ test("blocking a member ends the session and removes the votes from the export",
   assert.equal(t.sent.length, before, "a blocked address is not mailed");
 });
 
-// ------------------------------------------------------------------- votes
-
 test("the vote routes need a valid team session", needsSqlite, async () => {
   const t = setup();
   const attempts = [
@@ -475,10 +454,8 @@ test("the vote routes need a valid team session", needsSqlite, async () => {
     assert.equal(response.status, 401, `${attempt.method} ${new URL(attempt.url).pathname}`);
   }
   assert.equal(rows(t, "SELECT * FROM feedback").length, 0);
-  // A visitor with no cookie is sent none, and a stale cookie is cleared.
   assert.equal((await call(t, req("/feedback"))).headers.get("set-cookie"), null);
   assert.match((await call(t, req("/feedback", { cookie: `${SESSION_COOKIE}=stale` }))).headers.get("set-cookie"), /Max-Age=0/);
-  // Nothing about the export's or the sign-in's existence changes this.
   assert.equal((await call(t, req("/feedback", { cookie: `${SESSION_COOKIE}=garbage` }))).status, 401);
 });
 
@@ -546,7 +523,6 @@ test("votes are validated strictly", needsSqlite, async () => {
     const response = await vote(t, cookie, item, { vote: "keep" });
     assert.ok([400, 404].includes(response.status), item);
   }
-  // Not JSON, or JSON in a form content type.
   const plain = new Request(`${API}/feedback/${ITEM_A}`, {
     method: "PUT",
     headers: { origin: SITE, cookie, "content-type": "text/plain", "cf-connecting-ip": "203.0.113.200" },
@@ -564,7 +540,6 @@ test("state-changing vote requests must come from the site", needsSqlite, async 
     assert.equal((await call(t, req(`/feedback/${ITEM_A}`, { method: "DELETE", cookie, origin }))).status, 403);
   }
   assert.equal(rows(t, "SELECT * FROM feedback").length, 0);
-  // Reading is not state changing.
   assert.equal((await call(t, req("/feedback", { cookie, origin: null }))).status, 200);
 });
 
@@ -590,8 +565,6 @@ test("the database itself refuses an unlabeled correction or a stray label", nee
   insert("sentiment", "neutral");
   assert.throws(() => insert("keep", null), /UNIQUE/);
 });
-
-// ------------------------------------------------------------------- admin
 
 test("an admin address signs in from any domain, and only allowlisted ones", needsSqlite, async () => {
   const t = setup();
@@ -638,8 +611,6 @@ test("removing an address from ADMIN_EMAILS takes the admin rights away at once"
   assert.equal((await call(t, req("/feedback", { cookie }))).status, 401, "a non-team address loses its session");
 });
 
-// ------------------------------------------------------------------ export
-
 const exportRequest = (token, extra = {}) =>
   req("/feedback/export", { headers: token === undefined ? {} : { authorization: `Bearer ${token}` }, origin: null, ...extra });
 
@@ -652,7 +623,6 @@ test("the export needs the bearer token", needsSqlite, async () => {
     assert.equal(response.status, 401, String(token));
     assert.ok(!(await response.text()).includes(ITEM_A));
   }
-  // A team session is not the export token, and the token is not a session.
   assert.equal((await call(t, exportRequest(undefined, { cookie }))).status, 401);
   assert.equal((await call(t, req("/feedback", { headers: { authorization: `Bearer ${EXPORT_TOKEN}` } }))).status, 401);
   const ok = await call(t, exportRequest(EXPORT_TOKEN));
@@ -690,7 +660,6 @@ test("the export carries votes and nothing that identifies a voter", needsSqlite
   );
   assert.ok(!text.includes("@"), "no email address anywhere");
   assert.ok(!/bcbsvt|example\.com|jane|admin/i.test(text));
-  // An undone vote leaves the export.
   await call(t, req(`/feedback/${ITEM_A}`, { method: "DELETE", cookie: jane.cookie }));
   const after = await (await call(t, exportRequest(EXPORT_TOKEN))).json();
   assert.deepEqual(after.votes.map((row) => row.item), [ITEM_B]);
@@ -702,8 +671,6 @@ test("export attempts are rate limited", needsSqlite, async () => {
   for (let i = 0; i < 4; i += 1) statuses.push((await call(t, exportRequest(EXPORT_TOKEN, { ip: "198.51.100.77" }))).status);
   assert.deepEqual(statuses, [200, 200, 429, 429]);
 });
-
-// ------------------------------------------------------------ housekeeping
 
 test("subscription behavior is untouched: the old routes and 404s still answer", needsSqlite, async () => {
   const t = setup();

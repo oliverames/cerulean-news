@@ -17,8 +17,6 @@ import { ENTITIES } from "../site/share-of-voice.js";
 const NOW = new Date("2026-09-28T12:00:00Z");
 const ALL_TERMS = [...MENTION_TERMS, ...TOPIC_TERMS];
 
-// A headline that makes the matcher return each label, so the fixtures carry
-// the terms a real crawl would.
 const HEADLINES = {
   "MVP Health Care": "MVP Health Care files 2027 Vermont rates",
   "UVM Health": "UVM Health Network names a new chief",
@@ -61,7 +59,6 @@ test("the long-retention labels are matcher topic labels and the ones share of v
 });
 
 test("old MVP Health Care and UVM Health stories outlive the 92-day window", () => {
-  // Both are 230 days old, well past ARCHIVE_MAX_AGE_DAYS.
   const archived = INDEFINITE_RETENTION_LABELS.map((label) => topicItem(label));
   const merged = mergeWithArchive([], [...archived, oldUnrelated()], NOW);
   assert.deepEqual(
@@ -82,14 +79,12 @@ test("the other merge rules still apply to long-retention stories", () => {
     const kept = mergeWithArchive([], [topicItem(label)], NOW);
     assert.equal(kept.length, 1, label);
 
-    // Rejected by the summarizer.
     assert.equal(
       mergeWithArchive([], [topicItem(label, { reason: "False positive" })], NOW)
         .length,
       0,
       `${label} false positive`,
     );
-    // Wire press releases that are not brand stories.
     assert.equal(
       mergeWithArchive(
         [],
@@ -99,7 +94,6 @@ test("the other merge rules still apply to long-retention stories", () => {
       0,
       `${label} press release`,
     );
-    // No current matching evidence in the text.
     assert.equal(
       mergeWithArchive(
         [],
@@ -109,7 +103,6 @@ test("the other merge rules still apply to long-retention stories", () => {
       0,
       `${label} no evidence`,
     );
-    // Dated in the future beyond clock skew.
     assert.equal(
       mergeWithArchive(
         [],
@@ -139,9 +132,7 @@ test("the MVP and UVM Health searches are Google News search sources that a back
     assert.equal(source.maxItemAgeDays, 30);
     assert.match(queryOf(source), / when:30d$/);
   }
-  // MVP also operates in New York, so the search is scoped to Vermont.
   assert.match(queryOf(mvp), /"MVP Health Care" \(Vermont OR VT\)/);
-  // Every name the UVM search asks for is one the matcher labels UVM Health.
   const names = [...queryOf(uvm).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(names, [
     "UVM Health",

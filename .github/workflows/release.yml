@@ -1,9 +1,3 @@
-# Creates a GitHub release. Two entry points:
-#   - push a v* tag: releases that tag
-#   - workflow_dispatch with tag_name: creates the tag at the chosen ref and
-#     releases it (useful where the environment can't push tags directly)
-# Curated notes come from .github/RELEASE_NOTES.md when present at the
-# released commit; otherwise GitHub auto-generates notes.
 name: Release
 
 on:
@@ -47,9 +41,6 @@ jobs:
           fi
 
           args=(--repo "$GITHUB_REPOSITORY" --title "$TAG_NAME")
-          # Use the curated notes only when they were written for this exact
-          # tag (first line names it) — otherwise a future release would
-          # silently reuse an old tag's notes.
           if [ -f .github/RELEASE_NOTES.md ] \
             && head -1 .github/RELEASE_NOTES.md | grep -qF "$TAG_NAME"; then
             args+=(--notes-file .github/RELEASE_NOTES.md)
@@ -57,7 +48,6 @@ jobs:
             args+=(--generate-notes)
           fi
           if [ "$GITHUB_REF_TYPE" != "tag" ]; then
-            # Dispatched: the tag does not exist yet; create it here.
             args+=(--target "$GITHUB_SHA")
           fi
 

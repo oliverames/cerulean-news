@@ -51,8 +51,6 @@ jobs:
       - name: Run tests
         run: npm test
 
-      # Fixed, successful runs supply immutable saved evidence. No mode can
-      # dispatch inference, continue the backlog, or change the saved queue.
       - name: Verify saved evidence run metadata
         env:
           GH_TOKEN: ${{ github.token }}
@@ -153,8 +151,6 @@ jobs:
         if: inputs.mode == 'reconcile'
         run: node scripts/verify-sentiment-readback.js
 
-      # Upload only bounded public-safe receipts and derived manifest metadata.
-      # Never upload the archive, requests, checkpoint or private reference seed.
       - name: Save reconciliation and publisher verification receipts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

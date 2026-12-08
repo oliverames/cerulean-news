@@ -1,11 +1,3 @@
-// Share of voice: how often press coverage names Blue Cross VT, MVP Health
-// Care, and UVM Health each month. Pure functions with no DOM access, so the
-// trends page imports them and test/share-of-voice.test.js loads the same file.
-
-// Entities are defined by the matcher's own labels (src/matching.js), which
-// the feed publishes as `matchedTerms`. Blue Cross VT is the brand category
-// (`category`), which also applies the Vermont corroboration rule that a bare
-// "Blue Cross" needs. An item can count for more than one entity.
 export const ENTITIES = [
   {
     key: "bcvt",
@@ -24,9 +16,6 @@ export const ENTITIES = [
   },
 ];
 
-// Share of voice starts here. The archive keeps MVP Health Care and UVM Health
-// stories indefinitely, like Blue Cross VT (INDEFINITE_RETENTION_LABELS in
-// src/matching.js), and a Google News backfill fills 2026 for the two of them.
 export const SHARE_OF_VOICE_START = "2026-01";
 
 function termsOf(item) {
@@ -44,14 +33,9 @@ function hostOf(link) {
 const OWNED_HOST = /(?:^|\.)bluecrossvt\.org$/i;
 const ASSOCIATION_HOST = /(?:^|\.)bcbs\.com$/i;
 const FACEBOOK_HOST = /(?:^|\.)facebook\.com$/i;
-// The same short-video and social hosts src/relevance.js keeps out of the
-// coverage set.
 const SOCIAL_VIDEO_HOST =
   /(?:^|\.)(?:tiktok|youtube|instagram|threads|x|twitter|reddit)\.[a-z.]+$|^youtu\.be$/i;
 
-// Relevant press coverage: the same exclusions as the trends page's coverage
-// set, which are the insurer's own site, the Blues association's pages, and
-// social or short-video items.
 export function isPressItem(item) {
   if (!item || item.relevant === false) {
     return false;
@@ -74,7 +58,6 @@ export function isPressItem(item) {
   return !/\bfacebook\b/i.test(item.sourceName || "");
 }
 
-// Keys of the entities a press item counts for, possibly none or several.
 export function entityKeysFor(item) {
   if (!isPressItem(item)) {
     return [];
@@ -111,10 +94,6 @@ function sharesOf(counts, total) {
   );
 }
 
-// Counts per month, sorted, from the first month with any mention to the last,
-// with quiet months in between kept as zero rows so the axis stays linear.
-// Stories before `start` are left out. `total` is the combined mention count,
-// so an item naming two entities adds two.
 export function monthlyShareOfVoice(items, { start = SHARE_OF_VOICE_START } = {}) {
   const byMonth = new Map();
   for (const item of items) {
@@ -157,7 +136,6 @@ export function monthlyShareOfVoice(items, { start = SHARE_OF_VOICE_START } = {}
   return months;
 }
 
-// Whole-range counts and shares across the given months.
 export function totalsOf(months) {
   const counts = emptyCounts();
   for (const month of months) {

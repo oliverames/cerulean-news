@@ -1,5 +1,3 @@
-// Parsers for RSS/Atom XML, newsroom listing pages, article HTML, and
-// Facebook's no-login post and page HTML.
 import * as cheerio from "cheerio";
 import {
   cleanText,
@@ -501,10 +499,6 @@ function extractFacebookComments($) {
   return comments;
 }
 
-// Comments live in the same JSON-escaped preload blobs as posts: each node
-// carries depth (0 = top-level, >0 = reply), body.text, then the author
-// name and created_time shortly after. Replies nest under the preceding
-// top-level comment, matching thread order in the HTML.
 export function parseFacebookEmbeddedComments(html) {
   const comments = [];
   const seen = new Set();
@@ -524,8 +518,6 @@ export function parseFacebookEmbeddedComments(html) {
       ? cleanText(decodeFacebookJsonString(authorMatch[1]))
       : "";
 
-    // The HTML repeats each comment in a second preload blob; keep the
-    // first copy (the one preceded by its depth field).
     const key = `${author}:${text}`;
     if (seen.has(key)) {
       continue;
@@ -630,11 +622,6 @@ function isFacebookPostLink(href = "") {
   return /\/posts\/|story\.php|permalink\.php/i.test(href);
 }
 
-// Facebook wraps post links in containers of unpredictable depth: the
-// nearest wrappers carry the post text while outer ones accumulate
-// page-wide boilerplate. Walk outward from the link and take the first
-// text-bearing container that stays bounded; if every level is oversized,
-// fall back to the shortest one, hard-truncated.
 const MAX_FACEBOOK_POST_DESCRIPTION_CHARS = 1200;
 
 function facebookPostDescription($link) {
@@ -665,11 +652,6 @@ function decodeFacebookJsonString(value) {
   }
 }
 
-// Facebook's no-login page HTML does not link posts in anchor tags — the
-// timeline is rendered client-side. But the server preloads the most recent
-// post as JSON-escaped script data containing the post permalink (wwwURL),
-// message text, creation_time, and comment count. Each hourly run captures
-// the page's current top post; the archive accumulates them over time.
 export function parseFacebookEmbeddedPosts(html, source) {
   const items = [];
   const seen = new Set();
@@ -684,7 +666,6 @@ export function parseFacebookEmbeddedPosts(html, source) {
     }
     seen.add(link);
 
-    // The post's fields live near its wwwURL in the same preloaded blob.
     const windowStart = Math.max(0, match.index - 30000);
     const windowText = html.slice(windowStart, match.index + 30000);
     const messageMatch = /"message":\{"text":"((?:[^"\\]|\\.)*)"/.exec(
@@ -1114,9 +1095,6 @@ export function extractArticleComments(html) {
   const comments = [];
   const seen = new Set();
   const selector = ARTICLE_COMMENT_SELECTORS.join(",");
-  // Comment elements arrive in document order, so a parent's entry exists
-  // before its nested replies are visited. Replies attach to the nearest
-  // enclosing captured comment instead of being dropped.
   const entriesByElement = new Map();
 
   $(selector).each((_, element) => {
@@ -1160,7 +1138,6 @@ export function extractArticleComments(html) {
 
 export function htmlToArticleText(html, pageUrl = "") {
   const $ = cheerio.load(html);
-  // Remove navigation, sidebar, ads, and header/footer elements
   $("script, style, noscript, svg, iframe, form, nav, footer, header, aside, .sidebar, #sidebar, .nav, .menu, .ads, .ad, .advertisement, [role='banner'], [role='navigation'], [role='contentinfo']").remove();
 
   const candidates = articleSelectorsForUrl(pageUrl);
@@ -1371,9 +1348,6 @@ function jsonLdDeclaresArticle(value, expectedUrl) {
   );
 }
 
-// A publisher can return a soft 404 or its homepage at the requested URL.
-// When the visible title changed, require evidence that the response is still
-// an article before body text is trusted for brand matching.
 function articlePageHasMissingMarker($) {
   const pageIdentity = cleanText([
     $("title").first().text(),
@@ -1443,14 +1417,6 @@ export function articlePageHasArticleEvidence(html, expectedUrl) {
     });
 }
 
-// ---------------------------------------------------------------------------
-// Curated backfill. The communications team's media tracker is a hand-kept
-// list of coverage, and much of it predates this crawler (first commit
-// 2026-05-13) or sits behind outlets that block us, so no crawl can recover
-// it. Seeding the list turns "what the crawler found" into "what the team
-// knows about". Entries carry the tracker's own headline, outlet, date, and
-// topic, which is all the matcher and the summarizer need.
-// ---------------------------------------------------------------------------
 export function parseMediaTrackerSeedItems(json, source) {
   let doc;
   try {
@@ -1462,8 +1428,6 @@ export function parseMediaTrackerSeedItems(json, source) {
   const articles = Array.isArray(doc?.articles) ? doc.articles : [];
   return articles
     .map((article) => {
-      // Reference-only rows (the clip email's national section) teach Jev
-      // what the team reads but are not must-include coverage.
       if (article?.referenceOnly === true) {
         return null;
       }
@@ -1472,8 +1436,6 @@ export function parseMediaTrackerSeedItems(json, source) {
         return null;
       }
       const title = cleanText(article?.title || "") || link;
-      // The topic column is the team's own note on why the story mattered, so
-      // it carries the brand evidence the headline often lacks.
       const description = cleanText(
         [article?.topic, article?.outlet].filter(Boolean).join(". "),
       );
@@ -1493,12 +1455,8 @@ export function parseMediaTrackerSeedItems(json, source) {
         description,
         sourceCategories: [],
         feedContent: cleanText([title, description].filter(Boolean).join(" ")),
-        // Provenance. Read by enrichment to keep the item even when no term
-        // matches, and by relevance to treat the entry as vetted coverage.
         fromMediaTracker: true,
         trackerOutlet: cleanText(article?.outlet || ""),
-        // The clip email's section. Rows without one are brand coverage, which
-        // is all the original tracker held.
         trackerSection: article?.section === "vermont" ? "vermont" : undefined,
       };
     })

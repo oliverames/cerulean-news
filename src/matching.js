@@ -1,5 +1,3 @@
-// Brand and topic term matching: which stories mention Blue Cross VT or the
-// Vermont health care topics the comms team tracks.
 import { cleanText } from "./utils.js";
 
 const OTHER_BLUES_REGIONS = [
@@ -121,26 +119,15 @@ export const MENTION_TERMS = [
       /\bblue\s+cross\b(?!\s*(?:vt\b|vermont\b|of\s+(?:vt|vermont)\b|(?:and|&|\/)?\s*blue\s*shield))/i,
   },
   { label: "bluecrossvt.org", pattern: /\bbluecrossvt\.org\b/i },
-  // BCBSVT sponsorship properties — community items the comms team tracks
   { label: "Girls on the Run", pattern: /\bgirls\s+on\s+the\s+run\b/i },
   { label: "Mountain Days", pattern: /\bmountain\s+days\b/i },
   { label: "Walk@Lunch", pattern: /\bwalk\s*@\s*lunch\b/i },
 ];
 
-// Vermont healthcare topic terms. These mirror the broader stories the
-// communications team pulls manually: regulators, hospitals, legislature
-// health bills, coverage programs, and recurring health topics. They are
-// matched against feed title + description only (not full article text),
-// because nearly every article mentions "health care" somewhere in its body.
-// Transport/treatment idiom from crime and accident briefs. Covers both
-// generic ("taken to the hospital") and named facilities ("airlifted to
-// Dartmouth-Hitchcock Medical Center"). Stripped from text before testing
-// hospital-related terms so accident stories don't read as health news.
 const TRANSPORT_IDIOM =
   /\b(?:taken|airlifted|transported|rushed|flown|brought|treated|died|sent|sends?)\b(?:\s+(?!(?:to|at)\b)[\w'’.-]+){0,5}\s+(?:to|at)\s+(?:(?:a|the|an)\s+)?(?:(?:area|local|nearby)\s+)?(?:[\w'’.-]+\s+){0,5}?(?:hospitals?\b|medical\s+cent(?:er|re)\b)/gi;
 
 export const TOPIC_TERMS = [
-  // Regulators, agencies, and associations
   {
     label: "Green Mountain Care Board",
     pattern: /\bgreen\s+mountain\s+care\s+board\b|\bGMCB\b/i,
@@ -159,10 +146,7 @@ export const TOPIC_TERMS = [
     label: "VAHHS",
     pattern: /\bVAHHS\b|\bvermont\s+association\s+of\s+hospitals\b/i,
   },
-  // Payers and coverage programs
   { label: "MVP Health Care", pattern: /\bmvp\s+health\b/i },
-  // The national payers the team's clip emails follow. Anthem needs a
-  // qualifier, or every national-anthem story would match.
   {
     label: "National insurers",
     pattern:
@@ -180,7 +164,6 @@ export const TOPIC_TERMS = [
     label: "ACA & marketplace",
     pattern: /\baffordable\s+care\s+act\b|\bobamacare\b|\bACA\b/i,
   },
-  // Providers
   {
     label: "UVM Health",
     pattern:
@@ -195,13 +178,8 @@ export const TOPIC_TERMS = [
   {
     label: "Hospitals",
     pattern: /\bhospitals?\b/i,
-    // Crime/accident briefs ("taken to the hospital", "airlifted to
-    // Dartmouth-Hitchcock Medical Center", "treated at a nearby hospital")
-    // are not healthcare coverage; strip the transport/treatment idiom —
-    // including named facilities — before testing.
     strip: TRANSPORT_IDIOM,
   },
-  // Topics
   { label: "Health care", pattern: /\bhealth\s*care\b/i },
   {
     label: "Primary care",
@@ -309,9 +287,6 @@ export const TOPIC_TERMS = [
 export const CATEGORY_BRAND = "Blue Cross VT";
 export const CATEGORY_TOPIC = "VT Health Care";
 
-// Topic labels whose stories the archive keeps indefinitely, like brand
-// stories, because share of voice (site/share-of-voice.js) charts them from
-// 2026-01. Both must be labels in TOPIC_TERMS.
 export const INDEFINITE_RETENTION_LABELS = ["MVP Health Care", "UVM Health"];
 
 const TERM_LABEL_ALIASES = new Map([
@@ -390,10 +365,6 @@ function findFirstMentionIndex(text, terms = MENTION_TERMS) {
   let bestIndex = -1;
 
   for (const term of terms) {
-    // Blank stripped regions with same-length whitespace (rather than the
-    // single space findMentionTerms uses) so the match index below still
-    // points into the caller's original text. Without this, snippets could
-    // center on a transport-idiom mention the matcher deliberately ignored.
     const subject = term.strip
       ? text.replace(term.strip, (stripped) => " ".repeat(stripped.length))
       : text;

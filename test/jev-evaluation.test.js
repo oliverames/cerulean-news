@@ -32,7 +32,6 @@ function answer(include = 0.99, sentiment = "positive", confidence = 0.95) {
   } };
 }
 
-// No real model requests are made by this suite.
 test("probabilities outside the contract preserve the current verdict", () => {
   for (const noul of [-1, 2, NaN, Infinity, "0.99", null]) {
     for (const keywordRelevant of [true, false]) {
@@ -271,7 +270,6 @@ function odds(values) {
   return Object.fromEntries(SENTIMENT_VALUES.map((label, index) => [label, values[index]]));
 }
 function leaningAnswer(include = 0.99) {
-  // Positive wins, but a fifth of the weight sits on neutral to positive.
   const probabilities = odds([0.7, 0.2, 0.1, 0, 0]);
   return { model: "jev-1.13.0", answers: {
     include: { type: "noul", noul: include }, local_angle: { type: "noul", noul: 0.9 },
@@ -284,7 +282,6 @@ test("the sentiment score reads Jev's label odds on a 0-100 scale", () => {
   assert.equal(sentimentScoreFromProbabilities(odds([1, 0, 0, 0, 0])), 100);
   assert.equal(sentimentScoreFromProbabilities(odds([0, 0, 1, 0, 0])), 50);
   assert.equal(sentimentScoreFromProbabilities(odds([0, 0, 0, 0, 1])), 0);
-  // 0.7 x 2 + 0.2 x 1 = 1.6 on the -2..2 scale, so 50 + 1.6 x 25 = 90.
   assert.equal(sentimentScoreFromProbabilities(odds([0.7, 0.2, 0.1, 0, 0])), 90);
   for (const bad of [null, {}, odds([0.5, 0.5, 0.5, 0, 0]), odds([1, 0, 0, 0, -0.1])]) {
     assert.equal(sentimentScoreFromProbabilities(bad), null);
@@ -299,15 +296,12 @@ test("an applied Jev label carries its score, and a score never outlives its odd
   assert.ok(Object.values(cache)[0].sentimentProbabilities);
   const json = buildJsonSummary([scored], [], now);
   assert.equal(json.items[0].sentimentScore, 90);
-  // An unconfident answer keeps the existing label but still publishes the
-  // score its odds give, replacing a stale one.
   const [kept] = await applyJevRelevance([brand({ sentimentScore: 90 })], { mode: "enforce",
     callJev: async () => answer(0.99, "negative", 0.6) });
   assert.equal(kept.sentiment, "neutral");
   assert.equal(kept.sentimentReason, "Old assessment");
   assert.equal(kept.sentimentScore, 0);
   assert.equal(buildJsonSummary([kept], [], now).items[0].sentimentScore, 0);
-  // Coverage that is no longer eligible for sentiment drops its score.
   const [topic] = await applyJevRelevance([article(3, { sentiment: "positive", sentimentScore: 90 })], { mode: "enforce",
     callJev: async () => answer(0.99) });
   assert.equal(topic.sentimentScore, undefined);
@@ -321,21 +315,17 @@ test("older brand coverage gets Jev sentiment from spare capacity without changi
   const options = { mode: "enforce", enforceAfter: boundary, cache: {}, maxItems: 2, metrics: {},
     callJev: async (request) => { calls.push(request.state.article.title); return leaningAnswer(0.01); } };
   const [olderResult, freshResult] = await applyJevRelevance([older, fresh], options);
-  // New articles are counted against the cap first; the older one fills the spare slot.
   assert.deepEqual([...calls].sort(), [fresh.title, older.title].sort());
-  // With no spare slot, the older article waits.
   const busy = [];
   await applyJevRelevance([older, fresh], { ...options, cache: {}, maxItems: 1, metrics: {},
     callJev: async (request) => { busy.push(request.state.article.title); return leaningAnswer(0.01); } });
   assert.deepEqual(busy, [fresh.title]);
   assert.equal(freshResult.relevant, false);
-  // Jev's exclusion is not applied to a pre-boundary article, only its sentiment.
   assert.equal(olderResult.relevant, true);
   assert.equal(olderResult.sentiment, "positive");
   assert.equal(olderResult.sentimentScore, 90);
   assert.equal(options.metrics.sentimentBackfilled, 1);
   assert.equal(options.metrics.sentimentBackfillPending, 0);
-  // Once cached, later runs reapply the score without another request.
   const [again] = await applyJevRelevance([older, fresh], options);
   assert.equal(calls.length, 2);
   assert.equal(again.sentimentScore, 90);
@@ -351,7 +341,6 @@ test("an entry cached before odds were stored refreshes only its sentiment", asy
   const [refreshed] = await applyJevRelevance([item], { mode: "enforce", cache,
     callJev: async () => { calls++; return leaningAnswer(0.01); } });
   assert.equal(calls, 1);
-  // The cached inclusion answer stands; the sentiment answer is replaced.
   assert.equal(cache[key].include, 0.99);
   assert.equal(refreshed.relevant, true);
   assert.equal(refreshed.sentiment, "positive");
@@ -365,7 +354,6 @@ test("disagreements are measured against the decision before Jev, not Jev's own 
   const metrics = {};
   await applyJevRelevance([removed, agreed], { mode: "enforce", metrics,
     callJev: async (request) => answer(request.state.article.title === removed.title ? 0.05 : 0.95) });
-  // Jev still excludes the article it removed earlier; that is one disagreement with the original verdict.
   assert.equal(metrics.inclusionDisagreements, 1);
   const rescored = {};
   await applyJevRelevance([brand({ sentiment: "positive",
@@ -379,7 +367,6 @@ test("an archive re-check applies inclusion to history for that run only", async
   const older = article(30, { firstSeenAt: "2026-06-01T00:00:00Z" });
   const cache = {};
   const base = { mode: "enforce", enforceAfter: boundary, cache, callJev: async () => answer(0.05) };
-  // Without the switch, history is not even evaluated.
   const skipped = {};
   const [untouched] = await applyJevRelevance([older], { ...base, metrics: skipped });
   assert.equal(untouched.relevant, true);
@@ -389,7 +376,6 @@ test("an archive re-check applies inclusion to history for that run only", async
   assert.equal(metrics.rejudgeArchive, true);
   assert.equal(rejudged.relevant, false);
   assert.equal(rejudged.jevBaseline.relevant, true);
-  // A later ordinary run keeps the applied decision and makes no call.
   let calls = 0;
   const [later] = await applyJevRelevance([rejudged], { ...base, callJev: async () => { calls++; return answer(0.99); } });
   assert.equal(later.relevant, false);

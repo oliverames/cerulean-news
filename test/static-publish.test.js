@@ -5,8 +5,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
-// Execute the workflow's real Bash, rather than a second implementation of
-// its validators. Only the named YAML literal block is extracted here.
 function reuseStepScript() {
   const lines = fs.readFileSync(new URL("../.github/workflows/publish-feed.yml", import.meta.url), "utf8").split("\n");
   const step = lines.findIndex((line) => /^\s*- name: Reuse live feed for static deploy\s*$/.test(line));
@@ -39,7 +37,6 @@ function artifacts(marker) {
   return {
     "feed.json": JSON.stringify({ items: [{ title: marker, link: "https://news.example/story" }] }) + "\n",
     "feed.rss": `<?xml version="1.0"?><rss version="2.0"><channel><title>${marker}</title></channel></rss>\n`,
-    // Production digests contain sections, html and text, not a root items array.
     "digest.json": JSON.stringify({ sections: [{ title: marker, items: [] }], html, text: marker }) + "\n",
     "digest.html": html,
     "storylines.json": JSON.stringify({ storylines: [{ title: marker }] }) + "\n",
@@ -88,8 +85,6 @@ function runReuse(t, { replace = {}, fail = "" } = {}) {
     encoding: "utf8",
     timeout: 10_000,
     env: {
-      // No inherited credentials: every curl resolves
-      // to the fixture copier above. jq and basic shell tools come from the OS.
       PATH: `${path.join(cwd, "bin")}${path.delimiter}/usr/bin${path.delimiter}/bin`,
       TMPDIR: path.join(cwd, "staging"),
       LIVE_SITE_URL: "https://static-artifacts.invalid",
@@ -112,8 +107,6 @@ function assertStoppedAt(run, failedName) {
   for (const name of names.slice(failedIndex)) {
     assert.deepEqual(run.read(name), Buffer.from(run.stale[name]), `${name}: failed and later files retain their exact sentinel bytes`);
   }
-  // Earlier validated files may have moved already, but failure prevents the
-  // deployment step. The invalid/partial download itself is never published.
   for (const name of names.slice(0, failedIndex)) {
     assert.deepEqual(run.read(name), Buffer.from(run.fresh[name]), `${name}: earlier validated file was copied exactly`);
   }

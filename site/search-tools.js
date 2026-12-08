@@ -1,21 +1,12 @@
-/* Reader search upgrades: a publication date range, saved searches, and CSV
-   export. A classic script that index.html loads with a plain <script> tag.
-   The pure helpers come first and are tested from test/search-tools.test.js,
-   which runs this file in a vm sandbox. The browser wiring at the bottom only
-   runs when `mount` is called from the reader. */
 (function () {
   "use strict";
 
-  // Same ids as SECTION_OPTIONS in index.html.
   const SECTION_IDS = ["all", "brand", "vermont", "national"];
   const STORAGE_KEY = "cerulean-news:saved-searches:v1";
   const MAX_SAVED = 20;
   const MAX_NAME = 40;
   const MAX_QUERY = 200;
 
-  /* ---- Dates ---- */
-
-  // A YYYY-MM-DD string that is a real calendar day, or "".
   function normalizeDay(value) {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").trim());
     if (!match) {
@@ -29,7 +20,6 @@
     return real ? match[0] : "";
   }
 
-  // The reader's local calendar day, matching the date shown on each story.
   function dayKey(date) {
     const pad = (number) => String(number).padStart(2, "0");
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -43,15 +33,12 @@
     return Number.isNaN(date.valueOf()) ? "" : dayKey(date);
   }
 
-  // The start date is after the end date, so nothing can match.
   function dateRangeProblem(from, to) {
     const start = normalizeDay(from);
     const end = normalizeDay(to);
     return start && end && start > end ? "The start date is after the end date." : "";
   }
 
-  // Inclusive on both ends. Items without a usable date drop out as soon as
-  // either bound is set. YYYY-MM-DD strings compare correctly as text.
   function filterByDateRange(items, from, to) {
     const start = normalizeDay(from);
     const end = normalizeDay(to);
@@ -67,8 +54,6 @@
     });
   }
 
-  /* ---- Address state ---- */
-
   function cleanState(state = {}) {
     const query = String(state.q || "").trim().slice(0, MAX_QUERY);
     return {
@@ -79,8 +64,6 @@
     };
   }
 
-  // The search, date, and section parts of the hash, in a fixed order.
-  // Defaults are left out so an unfiltered reader keeps a bare "#".
   function stateToHashParts(state) {
     const clean = cleanState(state);
     const parts = [];
@@ -130,8 +113,6 @@
     return sameState(state, {});
   }
 
-  /* ---- Saved searches ---- */
-
   function sanitizeSaved(entry) {
     if (!entry || typeof entry !== "object") {
       return null;
@@ -148,8 +129,6 @@
     return JSON.stringify(clean.slice(0, MAX_SAVED));
   }
 
-  // Tolerant of anything storage might hold: bad JSON, the wrong shape, or
-  // entries from a future version. Duplicate names keep the first entry.
   function parseSaved(text) {
     let raw;
     try {
@@ -173,7 +152,6 @@
     return list.slice(0, MAX_SAVED);
   }
 
-  // Saving under an existing name (any case) replaces that entry in place.
   function addSavedSearch(list, entry) {
     const clean = sanitizeSaved(entry);
     if (!clean) {
@@ -197,8 +175,6 @@
     return parts.length ? `#${parts.join("&")}` : "#";
   }
 
-  /* ---- CSV ---- */
-
   const CSV_COLUMNS = [
     "date",
     "section",
@@ -210,9 +186,6 @@
     "summary",
   ];
 
-  // RFC 4180: quote a field holding a comma, quote, CR, or LF, and double any
-  // quote inside it. Text that a spreadsheet would read as a formula gets a
-  // leading apostrophe, the usual guard for exporting scraped headlines.
   function csvField(value) {
     if (value === null || value === undefined) {
       return "";
@@ -242,8 +215,6 @@
     ];
   }
 
-  // CRLF line ends, header first, one row per item. The byte order mark is
-  // added when the Blob is built, not here, so the text stays easy to test.
   function itemsToCsv(items, sectionOf) {
     const lines = [csvRow(CSV_COLUMNS)];
     for (const item of items) {
@@ -281,10 +252,6 @@
     csvFilename,
   };
 
-  /* ---- Browser wiring ---- */
-
-  // Storage throws in some private windows and when site data is blocked, so
-  // every access is guarded and saved searches fall back to memory.
   function loadSaved() {
     try {
       const text = window.localStorage.getItem(STORAGE_KEY);
@@ -303,7 +270,6 @@
     }
   }
 
-  // context: { searchInput, getFilteredItems(), sectionLabel(item), onChange() }
   function mount(context) {
     const byId = (id) => document.getElementById(id);
     const searchInput = context.searchInput;
@@ -327,7 +293,6 @@
     function say(message) {
       window.clearTimeout(statusTimer);
       toolsStatus.textContent = "";
-      // A short delay makes a repeated message announce again.
       statusTimer = window.setTimeout(() => {
         toolsStatus.textContent = message;
       }, 60);
@@ -343,7 +308,6 @@
     }
 
     function renderDateChrome() {
-      // min and max let the browser flag a reversed range.
       toInput.min = normalizeDay(fromInput.value);
       fromInput.max = normalizeDay(toInput.value);
       clearDates.hidden = !(fromInput.value || toInput.value);
@@ -400,7 +364,6 @@
       saved.list = removeSavedSearch(saved.list, name);
       persist();
       say(`Removed saved search ${name}.`);
-      // Keep focus in the list, or fall back to the name field.
       const remaining = savedList.querySelectorAll("a");
       const next = remaining[Math.min(index, remaining.length - 1)];
       (next || nameInput).focus();
@@ -448,7 +411,6 @@
         return;
       }
       const csv = itemsToCsv(items, context.sectionLabel);
-      // The byte order mark lets Excel read the file as UTF-8.
       const blob = new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -461,7 +423,6 @@
       say(`Downloaded ${items.length.toLocaleString("en-US")} ${items.length === 1 ? "story" : "stories"} as ${link.download}.`);
     });
 
-    // Called by the reader on load and whenever the address changes.
     mount.sync = function sync() {
       const state = parseHashState(location.hash);
       if (searchInput.value.trim() !== state.q) {
@@ -477,7 +438,6 @@
       renderSaved();
     };
 
-    // The address may carry a search or dates before the first render.
     mount.sync();
   }
 
@@ -487,7 +447,6 @@
       mount.sync();
     }
   };
-  // The current controls as hash parts; empty until mounted.
   api.currentHashParts = function currentHashParts() {
     if (typeof document === "undefined") {
       return [];

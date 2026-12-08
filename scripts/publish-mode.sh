@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Prints one GitHub Actions output. Diagnostics go to stderr. A trailer on
-# the pushed tip applies to the entire push range; scheduled/manual runs
-# always generate, regardless of that commit's trailer.
 set -euo pipefail
 
 event_name="${1:-}"
@@ -17,8 +14,6 @@ if [[ "$event_name" != push ]]; then
   exit 0
 fi
 
-# Treat an absent, initial-push, or unusable range conservatively. Validate
-# before passing revisions to Git, and never evaluate commit text as shell.
 if [[ ! "$before" =~ ^[0-9a-fA-F]{40}$ || ! "$sha" =~ ^[0-9a-fA-F]{40}$ ]] ||
    ! git cat-file -e "${before}^{commit}" 2>/dev/null ||
    ! git cat-file -e "${sha}^{commit}" 2>/dev/null ||
@@ -28,8 +23,6 @@ if [[ ! "$before" =~ ^[0-9a-fA-F]{40}$ || ! "$sha" =~ ^[0-9a-fA-F]{40}$ ]] ||
   exit 0
 fi
 
-# Disabling rename detection preserves a removed runtime path when a file
-# moves into docs. NUL-delimited paths also handle quoted/newline filenames.
 if ! changed_mode="$(
   git diff --no-renames --name-only -z "$before" "$sha" -- |
     {

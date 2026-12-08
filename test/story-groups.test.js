@@ -11,7 +11,6 @@ function story(title, sourceName, hoursLater, extra = {}) {
     matchedTerms: ["ACA & marketplace"], category: "VT Health Care", relevant: true, ...extra };
 }
 
-// The live coverage of 2026-09-22 and 23: five outlets, four different headlines.
 const aca = [
   story("CMS to cancel ACA coverage for 760K, crack down on brokers in latest anti-fraud push", "Fierce Healthcare", 0,
     { summary: "CMS plans to cancel ACA coverage for over 760,000 individuals and crack down on brokers as part of an anti-fraud initiative." }),
@@ -33,9 +32,6 @@ const unrelated = [
     { summary: "The Green Mountain Care Board approved hospital budgets with rate cuts." }),
 ];
 
-// Term weights come from the whole visible feed, about 1,400 stories in
-// production. A background of distinct stories gives the fixtures the same
-// footing; in a ten-item corpus every shared word would look common.
 const subjects = ["hospital", "clinic", "nurses", "vaccine", "budget", "Medicaid", "pharmacy", "rural", "school", "dental"];
 const actions = ["expands", "cuts", "reviews", "delays", "funds", "studies", "opens", "closes", "hires", "audits"];
 const background = Array.from({ length: 100 }, (_, index) =>
@@ -69,8 +65,6 @@ test("brand coverage, separate letters, and one outlet's series stay separate", 
 });
 
 test("a Vermont clip-email row groups with the crawled reprint of the same story", () => {
-  // Seen live on 2026-09-24: the VTDigger original from the clip emails and
-  // the Valley News reprint were listed as two separate stories.
   const title = "As pharmacies across Vermont close, North Star Health opens 3 new ones";
   const summary = "North Star Health is opening three pharmacies as other Vermont pharmacies close.";
   const clip = story(title, "Media Tracker Backfill", 0,
@@ -81,7 +75,6 @@ test("a Vermont clip-email row groups with the crawled reprint of the same story
   const groups = groupRelatedStories([clip, reprint, brandClip, ...background]);
   assert.ok(groups.get(clip));
   assert.equal(groups.get(clip), groups.get(reprint));
-  // Blue Cross coverage still never groups, curated or not.
   assert.equal(groups.has(brandClip), false);
 });
 

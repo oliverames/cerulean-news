@@ -1,11 +1,3 @@
-// Rebuilds site/reports/ from a published feed.json, without a crawl.
-// Usage: node scripts/build-monthly-reports.js [siteDirectory]
-//
-// A static deploy has no crawl state of its own, but the workflow seeds the
-// live feed-audit.json into the site directory first. Its crawlState carries
-// the Vermont snapshots and the AI findings the last full run recorded, so old
-// months keep their totals and the findings still show. This script only reads
-// them. It has no API key and never writes the state back.
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { writeMonthlyReports } from "../src/monthly-report.js";

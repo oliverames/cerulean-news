@@ -1,11 +1,5 @@
-// Jev evaluates inclusion and eligible BCBSVT sentiment after Gemini summaries.
-// Keyword recall and deterministic editorial rules remain authoritative.
-// Shadow mode records evidence without changing reader output. Enforce applies
-// confident decisions; uncertainty or service failure keeps the current result.
-// Successful evaluations are cached by the story's bounded request, the rubrics,
-// and the ids and labels of its reference examples (see jev-cache-keys.js).
 import { loadReferenceExamples } from "./jev-examples.js";
-import { mergeFeedbackExamples } from "./feedback.js"; // feature: team-feedback
+import { mergeFeedbackExamples } from "./feedback.js";
 import { isObituaryItem } from "./filters.js";
 import { withoutBodyOnly } from "./body-labels.js";
 import { addEditorialAlignment, alignedInclusionAnswer, loadAlignmentProfile } from "./jev-alignment.js";
@@ -29,15 +23,10 @@ export const JEV_MODE_ENFORCE = "enforce";
 
 const JEV_MODES = new Set([JEV_MODE_OFF, JEV_MODE_SHADOW, JEV_MODE_ENFORCE]);
 
-// The uncertainty band. Chosen as a starting point, not a measured optimum:
-// run in shadow mode and move them once real disagreements are in hand.
 export const INCLUDE_THRESHOLD = 0.7;
 export const EXCLUDE_THRESHOLD = 0.3;
 export const SENTIMENT_CONFIDENCE_THRESHOLD = 0.7;
 
-// Title plus a short excerpt only. Full article text is deliberately never
-// sent: it is large, it is untrusted, and the feed's own keyword matching is
-// title/description-scoped for the same reason.
 const MAX_TITLE_CHARS = 300;
 const MAX_EXCERPT_CHARS = 1200;
 
@@ -45,33 +34,21 @@ const DEFAULT_RUBRIC_RELATIVE_PATH = "src/rubrics/relevance-v2.json";
 const DEFAULT_CLI_PATH = "jev";
 const DEFAULT_TIMEOUT_MS = 30000;
 const DEFAULT_CONCURRENCY = 2;
-// A bounded number of requests per run, so switching the flag on cannot turn
-// one crawl into thousands of API calls.
 const DEFAULT_MAX_ITEMS = 25;
 
 export const DECISION_INCLUDE = "include";
 export const DECISION_EXCLUDE = "exclude";
 export const DECISION_KEYWORD = "keyword";
 
-// Reapplied on every run, so earlier wording is replaced when next seen.
 const ENFORCED_EXCLUDE_REASON = "Outside the feed's editorial scope.";
-// The editorial scope each aligned Jev question tests, in reader wording.
 const SCOPE_REASONS = {
   scope_brand: "Blue Cross and Blue Shield coverage",
   scope_regional: "Vermont or New England health care news",
   scope_policy: "U.S. health coverage, insurance, or policy news",
 };
 
-// Gemini writes a reason even for articles it rejects. Most describe the
-// topic ("National ACA enrollment changes"), but some state the rejection
-// ("Outside scope", "New Hampshire grant, not Vermont") and would contradict
-// an inclusion note, so those are left out. Earlier notes named the model
-// instead of the article; they are never reused as a description.
 const REJECTION_WORDING = /\b(?:not|no|outside|unrelated|irrelevant|incidental|generic|only|but|lacks?|without|jev)\b/i;
 
-// Explains an article added after the first review left it out: Gemini's
-// description of the article, then the editorial scope it was judged to fit
-// most strongly, with that judgment's confidence.
 export function jevInclusionReason(description, scopeSignals) {
   const strongest = Object.entries(SCOPE_REASONS)
     .map(([name, scope]) => ({ scope, value: scopeSignals?.[name] }))
@@ -108,8 +85,6 @@ function resolveRubricPath(rubricPath, env = process.env) {
     return path.resolve(process.cwd(), configured);
   }
   try {
-    // Next to the module, which is where the wording belongs; import.meta.url
-    // is unavailable in a bundled Worker, hence the cwd fallback.
     return fileURLToPath(new URL("./rubrics/relevance-v2.json", import.meta.url));
   } catch {
     return path.resolve(process.cwd(), DEFAULT_RUBRIC_RELATIVE_PATH);
@@ -145,8 +120,6 @@ export function validateRelevanceRubric(rubric) {
   return rubric;
 }
 
-// Versioned questions combine with the same editorial priorities Gemini uses.
-// Keeping the policy shared prevents independent classifiers drifting in scope.
 export async function loadRelevanceRubric({ rubricPath, env } = {}) {
   const resolved = resolveRubricPath(rubricPath, env || process.env);
   const raw = await readFile(resolved, "utf8");
@@ -162,8 +135,6 @@ export async function loadRelevanceRubric({ rubricPath, env } = {}) {
 }
 
 function articleExcerpt(item) {
-  // Prefer source excerpts, with an explicitly marked generated-summary fallback.
-  // item.articleText / feedContent hold fetched pages and are never considered.
   const source = item?.snippet || item?.description || item?.summary || "";
   return cleanText(source).slice(0, MAX_EXCERPT_CHARS);
 }
@@ -214,15 +185,10 @@ function scoreValue(answer) {
     : null;
 }
 
-// The keyword/deterministic verdict as the rest of the pipeline reads it:
-// undefined means "not yet judged", which publishes, so only an explicit
-// false is a rejection.
 export function keywordVerdict(item) {
   return item?.relevant !== false;
 }
 
-// Pure policy. Everything the decision depends on is an argument, so the
-// thresholds can be exercised without touching the network.
 export function decideJevRelevance({
   answers,
   keywordRelevant,
@@ -264,8 +230,6 @@ export function decideJevRelevance({
     };
   }
 
-  // The uncertainty band: the model is not confident enough either way, so
-  // today's behavior stands.
   return {
     ...signals,
     decision: DECISION_KEYWORD,
@@ -275,8 +239,6 @@ export function decideJevRelevance({
   };
 }
 
-// One `jev raw` request per article. The CLI holds the credential; nothing
-// here reads, logs, or persists a key.
 export async function callJevCli(requestBody, options = {}) {
   const cliPath =
     options.cliPath || process.env.JEV_CLI_PATH?.trim() || DEFAULT_CLI_PATH;
@@ -301,8 +263,6 @@ export async function callJevCli(requestBody, options = {}) {
   }
 }
 
-// Classifies one item. Never throws: a failure returns the keyword verdict
-// with the error attached for the caller to log.
 export async function classifyItemRelevance(item, options = {}) {
   const keywordRelevant = keywordVerdict(item);
   try {
@@ -348,7 +308,6 @@ export async function classifyItemRelevance(item, options = {}) {
   }
 }
 
-// Deterministic rules own these items, so the model is never asked about them.
 export function jevSkipReason(item) {
   if (item?.humanRejected) {
     return "excluded by editorial review";
@@ -413,7 +372,6 @@ function parseSentimentAnswer(answer) {
   return { choice: answer.choice, confidence: answer.confidence };
 }
 
-// Label odds as Jev returns them: all five labels, each a probability, summing to 1.
 function normalizeSentimentProbabilities(value) {
   if (!value || typeof value !== "object" ||
       !SENTIMENT_VALUES.every((label) => isProbability(value[label]))) return null;
@@ -421,7 +379,6 @@ function normalizeSentimentProbabilities(value) {
   return Math.abs(total - 1) > 0.001 ? null : Object.fromEntries(SENTIMENT_VALUES.map((label) => [label, value[label]]));
 }
 
-// Label positions on the tracker's five-point scale.
 const SENTIMENT_POSITIONS = {
   positive: 2,
   "neutral to positive": 1,
@@ -430,10 +387,6 @@ const SENTIMENT_POSITIONS = {
   negative: -2,
 };
 
-// A 0-100 reading of Jev's label odds: 0 is certainly negative, 50 neutral,
-// 100 certainly positive. It is the probability-weighted position on the
-// five-point scale, so it shows how strongly an article leans, not only which
-// label won. Null when the odds are missing or malformed.
 export function sentimentScoreFromProbabilities(probabilities) {
   const odds = normalizeSentimentProbabilities(probabilities);
   if (!odds) return null;
@@ -450,8 +403,6 @@ export async function loadSentimentRubric() {
   return rubric;
 }
 
-// Use the provider's HTTPS endpoint directly in Actions. No CLI installation
-// or credential file is required. Never log response bodies or authorization.
 export async function callJevApi(requestBody, options = {}) {
   const env = options.env || process.env;
   const apiKey = env.TYPESAFE_API_KEY?.trim();
@@ -488,8 +439,6 @@ export async function callJevApi(requestBody, options = {}) {
   }
 }
 
-// The audit cache carries only typed signals, never article text, credentials,
-// raw responses, or exception strings. Invalid persisted entries are dropped.
 export function normalizeJevCache(value) {
   const cache = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return cache;
@@ -501,23 +450,19 @@ export function normalizeJevCache(value) {
         typeof entry.model !== "string" || typeof entry.rubricVersion !== "string" ||
         (entry.sentiment != null && (!SENTIMENT_VALUES.includes(entry.sentiment) || !isProbability(entry.sentimentConfidence)))) continue;
     cache[key] = {
-      // The short story part of the key, which classifies a later miss.
       ...(typeof entry.storyKey === "string" && /^[a-f0-9]{12}$/.test(entry.storyKey) ? { storyKey: entry.storyKey } : {}),
       ...(typeof entry.alignmentVersion === "string" ? { alignmentVersion: entry.alignmentVersion.slice(0, 80) } : {}),
       ...(typeof entry.sentimentRequestHash === "string" && /^[a-f0-9]{64}$/.test(entry.sentimentRequestHash) ? { sentimentRequestHash: entry.sentimentRequestHash } : {}),
       model: entry.model.slice(0, 80),
       rubricVersion: entry.rubricVersion.slice(0, 80),
       include: entry.include,
-      // An odds-only request does not answer the pending inclusion question.
       ...(sentimentOnly ? { sentimentOnly: true } : {}),
       localAngle: isProbability(entry.localAngle) ? entry.localAngle : null,
       relevanceScore: Number.isFinite(entry.relevanceScore) && entry.relevanceScore >= 0 && entry.relevanceScore <= 9 ? entry.relevanceScore : null,
       sentiment: entry.sentiment || null,
       sentimentConfidence: entry.sentiment ? entry.sentimentConfidence : null,
-      // The full label odds, from which the published 0-100 score is derived.
       ...(entry.sentiment && normalizeSentimentProbabilities(entry.sentimentProbabilities)
         ? { sentimentProbabilities: normalizeSentimentProbabilities(entry.sentimentProbabilities) } : {}),
-      // Kept so the published note can name the scope that qualified an article.
       ...(normalizeScopeSignals(entry.scopeSignals) ? { scopeSignals: normalizeScopeSignals(entry.scopeSignals) } : {}),
     };
   }
@@ -531,8 +476,6 @@ function normalizeScopeSignals(value) {
   return Object.values(signals).some((signal) => signal !== null) ? signals : undefined;
 }
 
-// Audit-only original decisions enable a targeted restoration without
-// replacing the whole archive or losing subsequently discovered articles.
 export function normalizeJevBaseline(value) {
   const capturedAt = parseDate(value?.capturedAt);
   if (!capturedAt || ![true, false, null].includes(value.relevant) ||
@@ -559,8 +502,6 @@ function decisionFromCache(entry, item, options) {
   };
 }
 
-// Distinct archived URLs can carry identical bounded requests. Spend one
-// slot per request key; the cached result is reapplied to every matching item.
 function uniqueRequestEntries(entries) {
   const seen = new Set();
   return entries.filter(({ key }) => {
@@ -612,17 +553,8 @@ export async function applyJevRelevance(items, options = {}) {
       console.warn(`Jev evaluation (${mode}): human references ${reference.status}; keeping existing decisions.`);
       return items;
     }
-    // feature: team-feedback (votes from the team join the references)
     referenceExamples = mergeFeedbackExamples(reference.examples, options.feedbackExamples);
     metrics.feedbackReferences = referenceExamples.length - reference.examples.length;
-    // /feature: team-feedback
-    // Frozen reference text (#21, jev-freeze.js). The excerpt and outlet each
-    // example carries come from the archive copy of its URL, which changes
-    // between runs. The first non-empty text seen is kept and reused, so the
-    // same example sends the same words. Retrieval below ranks by word overlap
-    // with that text, so it now ranks by the frozen words: identical on the
-    // first run, and stable afterwards. The unfrozen library is kept only to
-    // recompute legacy cache keys once.
     liveReferenceExamples = referenceExamples;
     const frozen = freezeReferenceText(referenceExamples, options.exampleState || {});
     referenceExamples = frozen.examples;
@@ -633,9 +565,6 @@ export async function applyJevRelevance(items, options = {}) {
   const enforceAfter = options.enforceAfter ?? env.JEV_ENFORCE_AFTER;
   const boundedEnforcement = Boolean(alignment) || enforceAfter !== undefined;
   const cutoff = parseDate(enforceAfter);
-  // A one-run archive re-check lifts the boundary: every candidate is
-  // evaluated and confident inclusion decisions apply to history too. Later
-  // runs keep those applied decisions, and jevBaseline keeps the originals.
   const rejudgeArchive = String(options.rejudgeArchive ?? env.JEV_REJUDGE_ARCHIVE ?? "").trim().toLowerCase() === "true";
   const mayEnforce = item => rejudgeArchive || !boundedEnforcement || Boolean(cutoff && parseDate(item.firstSeenAt) &&
     parseDate(item.firstSeenAt).valueOf() >= cutoff.valueOf());
@@ -664,9 +593,6 @@ export async function applyJevRelevance(items, options = {}) {
   const cache = options.cache || {};
   const normalized = normalizeJevCache(cache);
   const versions = { alignmentVersion: alignment?.version, version: rubric.version, sentimentVersion: sentimentRubric.version };
-  // The key (#21, jev-cache-keys.js) is the story part plus the ids and labels
-  // of the reference examples the request carries. Reference text is not in
-  // it, so a changed excerpt or outlet cannot invalidate an answer.
   const entries = candidates.map((item) => {
     const trace = {};
     const request = buildJevRequest(item, rubric, { sentimentRubric, alignment, referenceExamples, trace });
@@ -674,11 +600,6 @@ export async function applyJevRelevance(items, options = {}) {
     const key = jevCacheKey(storyKey, referenceSignature(alignment ? trace : null));
     return { item, request, key, storyKey: shortKey(storyKey), sentimentHash: sentimentRequestHash(request) };
   });
-  // Migration from the old whole-request key. An entry with no story key was
-  // written by the old code. Where the old key computed from this run's
-  // unfrozen request still matches, no reference text has changed under that
-  // answer since it was written, so it moves to the new key and keeps working.
-  // The rest were already stale and would have missed under the old key too.
   const legacyEntries = Object.values(normalized).filter((entry) => !entry.storyKey).length;
   if (legacyEntries) for (const entry of entries) {
     if (normalized[entry.key]) continue;
@@ -690,11 +611,8 @@ export async function applyJevRelevance(items, options = {}) {
       metrics.keyMigrated += 1;
     }
   }
-  // What the run started with, for classifying misses below.
   const answeredStories = new Set(Object.values(normalized).filter((entry) => !entry.sentimentOnly).map((entry) => entry.storyKey).filter(Boolean));
   const seenStories = new Set(options.storyKeys || []);
-  // Typed historical answers are durable evidence, even when article/reference
-  // changes make them inactive. Invalid entries alone are discarded.
   for (const key of Object.keys(cache)) {
     if (!normalized[key]) delete cache[key];
     else cache[key] = normalized[key];
@@ -733,8 +651,6 @@ export async function applyJevRelevance(items, options = {}) {
     if (!classifications.has(entry.item) && sentimentEvidence(entry)) classifications.set(entry.item, compatibleClassification(entry));
     pending.push(entry);
   }
-  // Why each miss missed. referenceChanged is the churn: the same story part
-  // was answered before, under references that have since changed.
   const missBuckets = { referenceChanged: "missReferenceChanged", unanswered: "missUnanswered", storyChanged: "missStoryChanged", unclassified: "missUnclassified" };
   for (const entry of pending) {
     metrics[missBuckets[classifyMiss(entry.storyKey, { answered: answeredStories, seen: seenStories, unclassified: legacyEntries > 0 })]] += 1;
@@ -742,8 +658,6 @@ export async function applyJevRelevance(items, options = {}) {
   if (options.storyKeys) options.storyKeys.splice(0, options.storyKeys.length, ...new Set(entries.map(({ storyKey }) => storyKey)));
   const configured = options.callJev || env.TYPESAFE_API_KEY?.trim() || options.cliPath || env.JEV_CLI_PATH?.trim();
   const eligiblePending = uniqueRequestEntries(mode === JEV_MODE_ENFORCE ? pending.filter(entry => mayEnforce(entry.item)) : pending);
-  // Reserve only real odds work. Zero (the default), shadow mode, or an empty
-  // odds queue leaves the entire allowance available to primary evaluations.
   const oddsCandidates = configured && mode === JEV_MODE_ENFORCE
     ? uniqueRequestEntries(entries.filter(entry => shouldScoreSentiment(entry.item) && !sentimentEvidence(entry)))
     : [];
@@ -752,9 +666,6 @@ export async function applyJevRelevance(items, options = {}) {
   const runEntries = configured
     ? eligiblePending.filter(({ key }) => !reservedKeys.has(key)).slice(0, maxItems - reservedOdds.length)
     : [];
-  // Additions cached before scope scores were stored have notes that cannot
-  // name a scope. Re-ask for those scores within the same per-run cap. Only
-  // the scope scores are kept, so published decisions cannot change.
   const needsScope = configured && alignment && mode === JEV_MODE_ENFORCE
     ? uniqueRequestEntries(entries.filter(({ item, key }) => cache[key] && !cache[key].sentimentOnly && !cache[key].scopeSignals && mayEnforce(item) &&
         !item.fromMediaTracker && classifications.get(item)?.decision === DECISION_INCLUDE &&
@@ -773,12 +684,6 @@ export async function applyJevRelevance(items, options = {}) {
     metrics.scopeBackfilled += 1;
   });
   metrics.scopeBackfillPending -= metrics.scopeBackfilled;
-  // Eligible brand coverage without Jev's label odds: articles first seen
-  // before the enforcement boundary, which Jev never scored, and entries cached
-  // before the odds were stored. Only the sentiment answer is kept, and only
-  // sentiment is ever applied to pre-boundary articles, so inclusion decisions
-  // cannot change. Uses reserved slots plus what remains after primary/scope
-  // work; no story is requested twice in the same run.
   const liveKeys = new Set(runEntries.map(({ key }) => key));
   const scopeKeys = new Set(scopeBackfill.map(({ key }) => key));
   const needsOdds = oddsCandidates.filter(({ key }) => !liveKeys.has(key));
@@ -799,9 +704,6 @@ export async function applyJevRelevance(items, options = {}) {
     refreshed.sentimentRequestHash = sentimentRequestHash(request);
     const sentimentAnswer = { sentimentRequestHash: sentimentRequestHash(request), sentiment: refreshed.sentiment, sentimentConfidence: refreshed.sentimentConfidence,
       sentimentProbabilities: refreshed.sentimentProbabilities };
-    // Keep an existing inclusion answer. Without one, persist only sentiment
-    // and leave this story queued for a later primary evaluation. Otherwise a
-    // reserved post-boundary request could silently enforce its inclusion too.
     const stored = normalizeJevCache({ [key]: cache[key] ? { ...cache[key], ...sentimentAnswer }
       : { ...refreshed, include: null, localAngle: null, relevanceScore: null, scopeSignals: undefined, sentimentOnly: true } })[key];
     if (!stored) {
@@ -821,7 +723,6 @@ export async function applyJevRelevance(items, options = {}) {
     if (alignment) classification.alignmentVersion = alignment.version;
     classification.storyKey = storyKey;
     classification.sentimentRequestHash = sentimentRequestHash(request);
-    // A failed primary request must not discard an already cached sentiment.
     if (classification.ok || !classifications.has(item)) classifications.set(item, classification);
     if (classification.ok) {
       cache[key] = normalizeJevCache({ [key]: classification })[key];
@@ -831,14 +732,8 @@ export async function applyJevRelevance(items, options = {}) {
   });
   metrics.pending = eligiblePending.length - metrics.succeeded;
   if (metrics.failed || metrics.sentimentBackfillFailed) metrics.status = "partial_failure";
-  // Share one successful request across aliases without sharing an item's
-  // inclusion fallback: decisionFromCache evaluates that against each item.
-  // A newly answered primary request does not pull protected historical
-  // aliases into this run; previously cached answers retain their behavior.
   for (const entry of entries) {
     const { item, key } = entry;
-    // Preserve a protected alias's pre-run classification, including exact
-    // historical sentiment. A fresh primary answer belongs to live aliases.
     if (liveKeys.has(key) && !mayEnforce(item)) continue;
     if (cache[key] && (!liveKeys.has(key) || mayEnforce(item) || classifications.has(item))) {
       classifications.set(item, compatibleClassification(entry));
@@ -846,14 +741,10 @@ export async function applyJevRelevance(items, options = {}) {
       classifications.set(item, compatibleClassification(entry));
     }
   }
-  // Compared with the decision before Jev first touched the article. The
-  // item's current fields already hold Jev's earlier applied answers, so a
-  // comparison against them would count Jev agreeing with itself.
   for (const [item, classification] of classifications) {
     const baseline = normalizeJevBaseline(item.jevBaseline);
     const priorRelevant = baseline ? baseline.relevant !== false : keywordVerdict(item);
     const priorSentiment = baseline ? baseline.sentiment : item.sentiment;
-    // Team votes decide their own articles, so they are not model disagreements.
     if (!item.fromMediaTracker && !item.humanRejected && !item.feedbackKept && classification.decision !== DECISION_KEYWORD && classification.relevant !== priorRelevant) metrics.inclusionDisagreements += 1;
     if (classification.sentiment && priorSentiment && !item.feedbackSentiment && classification.sentiment !== priorSentiment) metrics.sentimentDisagreements += 1;
   }
@@ -861,7 +752,6 @@ export async function applyJevRelevance(items, options = {}) {
     console.log(`Jev sentiment backfill: ${metrics.sentimentBackfillRequested} requested, ${metrics.sentimentBackfilled} successful, ${metrics.sentimentBackfillFailed} failed, ${metrics.sentimentBackfillPending} pending.`);
   }
   console.log(`Jev evaluation (${mode}): ${metrics.succeeded}/${metrics.requested} successful, ${metrics.cached} cached, ${metrics.pending} pending, ${metrics.scopeBackfilled} scope backfills (${metrics.scopeBackfillPending} left), ${metrics.sentimentBackfilled ?? 0} sentiment backfills (${metrics.sentimentBackfillPending ?? 0} left); ${metrics.inclusionDisagreements} inclusion and ${metrics.sentimentDisagreements} sentiment disagreements. Status: ${metrics.status}.`);
-  // One line to confirm the cause of cache churn from the runner's log (#21).
   const misses = entries.length - metrics.cached;
   console.log(`Jev cache: ${metrics.cached} hits, ${misses} misses (${metrics.missReferenceChanged} reference-only, ${metrics.missStoryChanged} story changed or new, ${metrics.missUnanswered} never answered${metrics.missUnclassified ? `, ${metrics.missUnclassified} unclassified` : ""}), ${metrics.keyMigrated} migrated from the old key. References: ${metrics.referenceCount ?? 0} (ids ${metrics.referenceIdHash ?? "n/a"}, text ${metrics.referenceLiveTextHash ?? "n/a"} live and ${metrics.referenceFrozenTextHash ?? "n/a"} frozen, ${metrics.referenceTextChanged ?? 0} changed and ${metrics.referenceTextLost ?? 0} lost since frozen).`);
   if (mode === JEV_MODE_SHADOW) return items;
@@ -870,16 +760,11 @@ export async function applyJevRelevance(items, options = {}) {
     const classification = classifications.get(item);
     if (!classification?.ok) return item;
     let result = item;
-    // Inclusion is enforced only for articles first seen after the boundary;
-    // sentiment applies to every eligible article Jev has scored.
-    // A team keep also stands against the model (feature: team-feedback).
     if (mayEnforce(item) && !item.fromMediaTracker && !item.feedbackKept && classification.decision !== DECISION_KEYWORD) {
       const baseline = normalizeJevBaseline(item.jevBaseline);
       result = { ...item, relevant: classification.relevant,
         reason: classification.decision === DECISION_EXCLUDE ? ENFORCED_EXCLUDE_REASON
           : item.relevant === false ? jevInclusionReason(item.reason, classification.scopeSignals)
-            // Rebuilt from the saved first-review description on every run,
-            // so a note picks up backfilled scope scores and wording changes.
             : baseline?.relevant === false ? jevInclusionReason(baseline.reason, classification.scopeSignals)
               : item.reason || "",
         jevRelevance: { rubricVersion: classification.rubricVersion, model: classification.model,
@@ -887,12 +772,6 @@ export async function applyJevRelevance(items, options = {}) {
           relevanceScore: classification.relevanceScore, decision: classification.decision },
       };
     }
-    // The label changes only on a confident answer. The 0-100 score is
-    // published whenever Jev returned odds, confident or not, because the
-    // uncertain answers are where it says more than the label: it can then
-    // sit beside the earlier label rather than Jev's.
-    // A team correction keeps its label, and Jev's score, which belongs to
-    // Jev's label, stays off it (feature: team-feedback).
     const teamLabel = Boolean(result.feedbackSentiment);
     const sentimentScore = shouldScoreSentiment(result) && !teamLabel
       ? sentimentScoreFromProbabilities(classification.sentimentProbabilities) : null;
@@ -902,8 +781,6 @@ export async function applyJevRelevance(items, options = {}) {
     if (sentimentScore !== null && result.sentiment) {
       if (result.sentimentScore !== sentimentScore) result = { ...result, sentimentScore };
     } else if (result.sentimentScore !== undefined && (!shouldScoreSentiment(result) || teamLabel || result.sentiment !== item.sentiment)) {
-      // An inclusion-only legacy cache is not evidence against an existing
-      // score. Remove it only when eligibility or its label actually changes.
       result = { ...result };
       delete result.sentimentScore;
     }

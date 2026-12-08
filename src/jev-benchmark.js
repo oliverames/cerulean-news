@@ -1,5 +1,3 @@
-// Offline, resumable evaluation. Human judgments are joined AFTER requests.
-// Outputs contain private evaluation labels and must remain outside Git.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import path from "node:path";
@@ -23,7 +21,7 @@ export function sentimentAgreement(rows, field, { confidentOnly = false } = {}) 
     exact += expected === actual ? 1 : 0;
     withinOne += Math.abs(expected - actual) <= 1 ? 1 : 0;
     distance += Math.abs(expected - actual);
-    signed += expected - actual; // Positive means more favorable than human.
+    signed += expected - actual;
   }
   const perLabel = SENTIMENT_VALUES.map((label, index) => {
     const support = confusion[index].reduce((sum, count) => sum + count, 0);
@@ -120,7 +118,6 @@ export async function evaluateArchive({ snapshot, holdout = { rows: [] }, output
   let requested = 0, cached = 0, completed = 0, failed = 0;
   const inFlight = new Map();
   const rows = await mapWithConcurrency(entries, concurrency, async ({ item, index, skipReason, request, key }) => {
-    // Explicit allowlist: never merge labels or verdicts into request input.
     const label = labels.get(item.link || item.url) || {};
     const row = { index, url: item.link || item.url, title: item.title, pubDate: item.pubDate,
       ...request.state.article, skipReason, requestKey: key,
@@ -147,7 +144,6 @@ export async function evaluateArchive({ snapshot, holdout = { rows: [] }, output
       if (requested >= limit) return null;
       requested++;
       const result = await classifyItemRelevance(item, { rubric, request, callJev });
-      // Record successes and failures. A resume retries failed calls only.
       await privateJson(checkpoint, { requestKey: key, evaluatedAt: new Date().toISOString(), result });
       return result;
     })());

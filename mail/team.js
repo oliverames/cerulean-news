@@ -1,25 +1,3 @@
-// Team sign-in and feedback votes for the Cerulean News mail Worker.
-//
-// A team member is anyone who proves control of an address at bcbsvt.com by
-// opening a single-use link we email, or an address on the ADMIN_EMAILS
-// secret (an admin may use any address). The link sets a signed, HttpOnly session
-// cookie. A signed-in member can keep, drop, or correct the sentiment of a
-// story, and the pipeline fetches the current votes with a bearer token.
-//
-// Routes, all under /api/mail (the existing Worker route, so there is no new
-// route to deploy):
-//   GET|POST /team/signin        the form, and the request for a link
-//   GET|POST /team/link          the emailed link: a page, then the sign-in
-//   POST     /team/signout
-//   GET      /feedback           my votes
-//   PUT|DELETE /feedback/{item}  cast or replace, and undo, my vote
-//   GET      /feedback/admin     every vote with the voter (admin)
-//   DELETE   /feedback/admin/{id}  remove any vote (admin)
-//   GET      /feedback/export    current votes for the pipeline (bearer token)
-//
-// This file imports helpers from worker.js and worker.js imports
-// handleTeamRequest from here. The cycle is safe because nothing below uses an
-// import until a request arrives.
 import {
   BASE_HEADERS,
   DAY,
@@ -47,7 +25,6 @@ export const SESSION_COOKIE = "__Secure-cerulean_team";
 export const SESSION_PURPOSE = "team-session";
 export const LINK_PURPOSE = "team-link";
 
-// The site's five sentiment labels, in the order the reader shows them.
 export const SENTIMENT_LABELS = Object.freeze([
   "positive",
   "neutral to positive",
@@ -58,14 +35,6 @@ export const SENTIMENT_LABELS = Object.freeze([
 export const VOTES = Object.freeze(["keep", "drop", "sentiment"]);
 const ITEM_ID = /^[0-9a-f]{64}$/;
 
-// ----------------------------------------------------------------- identity
-
-// The identity for an address at the team domain, or null. The part after the
-// last @ must equal the domain exactly, so a subdomain, a lookalike
-// (evilbcbsvt.com), and a longer name (bcbsvt.com.example.org) all fail. The
-// local part is narrowed to characters that cannot route the message
-// elsewhere (no % or ! relaying), and a +tag is dropped so every alias of one
-// mailbox is one person. Returns the canonical address.
 export function teamIdentity(input) {
   const email = normalizeEmail(input);
   if (!email) {
@@ -83,8 +52,6 @@ export function teamIdentity(input) {
   return base ? `${base}@${TEAM_DOMAIN}` : null;
 }
 
-// The admin allowlist: a comma-separated Worker secret, trimmed, lowercased,
-// and compared by exact match. Unset or empty means nobody is an admin.
 export function adminEmails(env) {
   return new Set(
     String(env?.ADMIN_EMAILS || "")
@@ -98,9 +65,6 @@ export function isAdminEmail(env, email) {
   return typeof email === "string" && adminEmails(env).has(email.trim().toLowerCase());
 }
 
-// Whether this address may be sent a sign-in link, and under which identity.
-// An admin address signs in as itself, at any domain. Everyone else needs the
-// team domain and must not be blocked.
 export async function resolveSignInAddress(ctx, input) {
   const email = normalizeEmail(input);
   if (!email) {
@@ -120,13 +84,8 @@ export async function resolveSignInAddress(ctx, input) {
   return canonical?.blocked === 1 ? null : identity;
 }
 
-// -------------------------------------------------------------------- utils
-
 const encoder = new TextEncoder();
 
-// Constant-time string comparison. Both sides are hashed to a fixed length
-// first, so neither the content nor the length of the secret leaks through
-// timing, and the byte loop never exits early.
 export async function safeEqual(a, b) {
   const [left, right] = await Promise.all(
     [a, b].map(async (value) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(String(value))))),
@@ -152,11 +111,6 @@ function sessionCookie(value, maxAgeSec) {
   return `${SESSION_COOKIE}=${value}; Path=/api/mail; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-// State-changing requests must come from the site itself. A form post sent
-// under a no-referrer policy carries no usable origin, so the Worker's own
-// forms use a same-origin referrer policy (see FORM_PAGE_HEADERS), and a
-// request with no Origin header passes only when the browser says the
-// navigation is same-origin.
 export function fromSite(request, cfg) {
   const origin = request.headers.get("origin");
   if (origin) {
@@ -188,11 +142,8 @@ const unauthorized = (ctx, request) =>
       extraHtml: `<p><a href="${escapeHtml(ctx.cfg.apiBase)}/team/signin">Team sign-in</a></p>`,
       json: { error: "unauthorized" },
     },
-    // Clear a stale cookie, but send nothing to a visitor who has none.
     readCookie(request, SESSION_COOKIE) ? { "set-cookie": sessionCookie("", 0) } : {},
   );
-
-// ------------------------------------------------------------------ sign-in
 
 function signInForm(ctx, note = "") {
   const action = `${ctx.cfg.apiBase}/team/signin`;
@@ -211,8 +162,6 @@ const SIGNIN_NOTICE =
   "If that address can sign in, a link is on its way. It works once and expires soon. " +
   "Nothing there after a few minutes? Look in spam, then try again in ten minutes.";
 
-// The same answer for every well-formed address, whether or not it can sign
-// in, so the response never says who is on the team.
 function signInOk(ctx, request) {
   return reply(ctx, request, 200, {
     title: "Check your inbox",
@@ -248,7 +197,6 @@ export function buildSignInEmail(ctx, { to, linkUrl }) {
     subject: "Your Cerulean News sign-in link",
     html,
     text,
-    // No List-Unsubscribe: this is a one-off message the recipient asked for.
     headers: {},
   };
 }
@@ -315,14 +263,10 @@ export async function handleSignInRequest(request, ctx) {
       json: { error: "invalid_email" },
     });
   }
-  // Every well-formed request counts against the site-wide ceiling, whoever
-  // it names, so hitting the ceiling reveals nothing about a particular address.
   const global = await hitRateLimit(db, "signin:global", { limit: cfg.signinsPerDay, windowSec: DAY, nowSec });
   if (!global.allowed) {
     return tooMany(global.retryAfterSec);
   }
-  // One link per address per cooldown, again for every address alike.
-  // Aliases of one team mailbox share it, so +tags cannot dodge the limit.
   const addressKey = await hashIp(ctx.secret, `signin-address|${teamIdentity(email) || email}`);
   const perAddress = await hitRateLimit(db, `signin-addr:${addressKey}`, { limit: 1, windowSec: cfg.confirmCooldownSec, nowSec });
   if (!perAddress.allowed) {
@@ -335,8 +279,6 @@ export async function handleSignInRequest(request, ctx) {
       await mailSignInLink(ctx, address);
     }
   })().catch((error) => ctx.log("error", "sign-in request failed", { error: String(error?.message ?? error) }));
-  // The lookup and the send are the only work that differs between a team
-  // address and any other, so they run after the response goes out.
   if (typeof ctx.defer === "function") {
     ctx.defer(work);
   } else {
@@ -361,9 +303,6 @@ function invalidSignInLink(ctx, request) {
   );
 }
 
-// GET shows a page with a button, and only the POST signs in. Mail scanners
-// open links before people do, and they never press buttons, so a scanner
-// cannot use up the link.
 export async function handleLinkPage(request, ctx, url) {
   if (request.method === "HEAD") {
     return new Response(null, { status: 200, headers: BASE_HEADERS });
@@ -389,8 +328,6 @@ export async function handleLinkPage(request, ctx, url) {
   );
 }
 
-// The member row plus `admin`, which comes from the secret on every request
-// and is never stored.
 async function loadMember(ctx, email) {
   const row = await ctx.db
     .prepare("SELECT id, email, blocked, session_epoch FROM team_members WHERE email = ?")
@@ -399,7 +336,6 @@ async function loadMember(ctx, email) {
   return row ? { ...row, admin: isAdminEmail(ctx.env, row.email) } : null;
 }
 
-// Consumes the link and starts a session.
 export async function handleLinkSignIn(request, ctx) {
   if (!fromSite(request, ctx.cfg)) {
     return forbidden(ctx, request);
@@ -414,7 +350,6 @@ export async function handleLinkSignIn(request, ctx) {
   if (!address || address !== verified.payload.e) {
     return invalidSignInLink(ctx, request);
   }
-  // Single use. The insert yields a row only for the first use of this nonce.
   const claimed = await ctx.db
     .prepare("INSERT INTO signin_links (nonce, used_at) VALUES (?, ?) ON CONFLICT (nonce) DO NOTHING RETURNING nonce")
     .bind(verified.payload.n, nowSec)
@@ -449,11 +384,6 @@ export async function handleLinkSignIn(request, ctx) {
   });
 }
 
-// ---------------------------------------------------------------- sessions
-
-// Returns the signed-in member, or null. Everything is checked on every
-// request: the token's signature, purpose, and expiry, then the database, so
-// blocking an address or signing out ends a session at once.
 export async function sessionMember(ctx, request) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) {
@@ -479,7 +409,6 @@ export async function handleSignOut(request, ctx) {
   }
   const member = await sessionMember(ctx, request);
   if (member) {
-    // A new epoch invalidates every cookie signed for this address.
     await ctx.db.prepare("UPDATE team_members SET session_epoch = session_epoch + 1 WHERE id = ?").bind(member.id).run();
   }
   const clear = { "set-cookie": sessionCookie("", 0) };
@@ -489,16 +418,12 @@ export async function handleSignOut(request, ctx) {
   return new Response(null, { status: 303, headers: { ...BASE_HEADERS, location: `${ctx.cfg.siteUrl}/`, ...clear } });
 }
 
-// -------------------------------------------------------------------- votes
-
 const iso = (seconds) => new Date(seconds * 1000).toISOString();
 
 function voteView(row) {
   return { item: row.item_id, vote: row.vote, label: row.label ?? null, updatedAt: iso(row.updated_at) };
 }
 
-// Strict parse of a vote body: only vote and label, and a label exactly when
-// the vote is a sentiment correction. Returns { vote, label } or { error }.
 export function parseVote(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { error: "bad_body" };
@@ -549,7 +474,6 @@ async function handleCastVote(request, ctx, member, item) {
       return apiError(409, "too_many_votes", "This account has reached its limit of votes.");
     }
   }
-  // One current vote per member and story: a new vote replaces the old one.
   const row = await ctx.db
     .prepare(
       "INSERT INTO feedback (member_id, item_id, vote, label, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) " +
@@ -584,12 +508,8 @@ async function handleAdminDelete(request, ctx, id) {
   return jsonResponse(200, { ok: true, deleted: Number(result.meta?.changes ?? 0) > 0 });
 }
 
-// Current votes for the pipeline. No email, no voter id, no way to tell voters
-// apart: only what each vote says about a story. A blocked member's votes are
-// left out, so blocking an address takes its votes out of the next run.
 export async function handleExport(request, ctx) {
   const configured = String(ctx.env.FEEDBACK_EXPORT_TOKEN || "");
-  // Without a real token the export does not exist.
   if (configured.length < 32) {
     return jsonResponse(404, { ok: false, error: "not_found" });
   }
@@ -612,12 +532,9 @@ export async function handleExport(request, ctx) {
   return jsonResponse(200, { ok: true, generatedAt: iso(nowSec), votes: (found.results ?? []).map(voteView) });
 }
 
-// ------------------------------------------------------------------ routing
-
 const methodNotAllowed = (methods) =>
   jsonResponse(405, { ok: false, error: "method_not_allowed" }, { allow: methods.join(", ") });
 
-// Returns a Response for a team or feedback path, or null for any other path.
 export async function handleTeamRequest(request, ctx, url, path) {
   const method = request.method;
   const team = /^\/api\/mail\/team\/(signin|link|signout)$/.exec(path);
@@ -651,7 +568,6 @@ export async function handleTeamRequest(request, ctx, url, path) {
     return method === "GET" ? handleExport(request, ctx) : methodNotAllowed(["GET"]);
   }
 
-  // Every other route needs a team session.
   const member = await sessionMember(ctx, request);
   if (!member) {
     return unauthorized(ctx, request);
@@ -688,9 +604,6 @@ export async function handleTeamRequest(request, ctx, url, path) {
   return methodNotAllowed(["PUT", "DELETE"]);
 }
 
-// Called from the daily housekeeping. Used sign-in links only matter until
-// their token would have expired, and a vote about a story is moot once the
-// story has left the 92-day archive.
 export async function teamHousekeeping(ctx) {
   const nowSec = nowSecOf(ctx);
   await ctx.db.batch([

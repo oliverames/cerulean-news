@@ -105,8 +105,6 @@ test("production profile sends private human guidance on future requests and ver
   assert.doesNotMatch(JSON.stringify(cache), /An award|support program|expected|reference_examples/);
   await applyJevRelevance([item], options);
   assert.equal(calls.length, 1);
-  // The cache keys on example ids and labels (#21), so reworded example text is
-  // still a hit and a changed label is a miss.
   await applyJevRelevance([item], { ...options, referenceExamples: referenceExamples.map(row => ({ ...row, context: "Updated human explanation" })) });
   assert.equal(calls.length, 1);
   await applyJevRelevance([item], { ...options, referenceExamples: referenceExamples.map(row => ({ ...row, sentiment: row.sentiment === "positive" ? "negative" : row.sentiment })) });
@@ -166,7 +164,6 @@ test("the scope questions that decide inclusion carry the shared exclusion rules
   assert.match(policy, /Another state's own Medicaid administration, marketplace premiums/);
   assert.doesNotMatch(policy, /Any US geography qualifies/);
   assert.match(request.questions.scope_policy.criteria.false, /single state's own program/);
-  // Brand scope keeps its own wording; the rules concern regional and national reach.
   assert.equal(typeof request.questions.scope_brand.instructions.question, "string");
   assert.equal(request.questions.scope_brand.instructions.rules, undefined);
 });
@@ -179,10 +176,8 @@ test("Label Desk rejections become include:false references drawn from the archi
   const rejectedIds = [exampleId(rejected.link), exampleId(alsoRejected.link), exampleId(seed.articles[1].url), exampleId("https://gone.test/aged-out")];
   const examples = buildReferenceExamples(seed, [rejected, alsoRejected, unrelated, { link: seed.articles[1].url, title: "Insurer wins community award" }], { rejectedIds });
   const rejections = examples.filter((row) => row.include === false);
-  // A must-include seed row wins a conflict, and an article no longer archived is skipped.
   assert.deepEqual(rejections.map((row) => row.url).sort(), [alsoRejected.link, rejected.link].sort());
   assert.ok(rejections.every((row) => row.sentiment === null && row.provenance === "human label review"));
-  // Retrieval reserves slots so a rejection is shown despite far more inclusions.
   const many = [...examples, ...Array.from({ length: 30 }, (_, index) => ({ id: `id-${index}`, url: `https://kept.test/${index}`,
     title: `Colorado premiums item alpha${index}zz`, outlet: "", excerpt: "", context: "", include: true, sentiment: null }))];
   const candidate = { title: "Colorado insurer premiums climb again next year", link: "https://new.test/colorado" };
@@ -190,10 +185,8 @@ test("Label Desk rejections become include:false references drawn from the archi
   assert.equal(inclusion.length, 8);
   assert.equal(inclusion.filter((entry) => entry.expected.include === false).length, 2);
   assert.equal(selectReferenceExamples(candidate, many, { task: "sentiment", limit: 16 }).some((entry) => entry.expected.include === false), false);
-  // An article is never shown its own rejection.
   const own = selectReferenceExamples(rejected, many, { task: "inclusion", limit: 8 });
   assert.ok(own.every((entry) => entry.article.title !== rejected.title));
-  // The committed profile carries the 20 decisions as hashes and nothing else.
   const profile = await loadAlignmentProfile("src/rubrics/editorial-alignment-v2.json");
   assert.equal(profile.references.rejectedIds.length, 20);
   assert.ok(profile.references.rejectedIds.every((id) => /^[a-f0-9]{64}$/.test(id)));
@@ -215,10 +208,8 @@ test("a human rejection excludes its own article, and Jev leaves it alone", asyn
   const [out, clipOut, keptOut] = await applyHumanRejections([rejected, clip, kept], { alignment });
   assert.equal(out.relevant, false);
   assert.equal(out.reason, HUMAN_REJECTION_REASON);
-  // A tracker clip is a human inclusion decision too, and keeps it.
   assert.equal(clipOut, clip);
   assert.equal(keptOut, kept);
-  // Without a profile, nothing changes.
   assert.deepEqual(await applyHumanRejections([rejected], { env: {} }), [rejected]);
   const titles = [];
   const [afterJev] = await applyJevRelevance([out], { env: {}, mode: "enforce", enforceAfter: "2026-09-21T00:00:00Z",

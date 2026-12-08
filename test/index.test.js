@@ -182,12 +182,10 @@ test("findMentionTerms catches indirect and branded variants", () => {
     findMentionTerms("Michigan, Vermont Blues plans finalize merger."),
     ["Vermont Blues plan"],
   );
-  // Curly apostrophe, as published by VTDigger
   assert.deepEqual(
     findMentionTerms("Vermont’s largest health insurer wants to offer a cheaper plan."),
     ["Vermont's largest health insurer"],
   );
-  // Straight apostrophe variant
   assert.deepEqual(
     findMentionTerms("Vermont's largest private insurer filed for rates."),
     ["Vermont's largest health insurer"],
@@ -487,9 +485,6 @@ test("parseFeedItems accepts publisher dates without a space before am or pm", (
     { name: "Fierce Healthcare", feedUrl: "https://example.com/feed" },
   );
 
-  // The publisher date carries no zone, so Date resolves it in the runner's
-  // local zone. The feed itself always runs on ubuntu-latest, so production is
-  // consistently UTC; assert the calendar parts so the test holds anywhere.
   assert.equal(item.pubDate?.getFullYear(), 2026);
   assert.equal(item.pubDate?.getMonth(), 6);
   assert.equal(item.pubDate?.getDate(), 10);
@@ -577,7 +572,6 @@ test("topic terms avoid product-marketing false positives", () => {
 });
 
 test("transport idiom strip covers named facilities and treatment phrasing", () => {
-  // The Townshend crash story that leaked into production
   assert.deepEqual(
     findMentionTerms(
       "Three injured, one seriously, in Townshend crash. One person was airlifted to Dartmouth-Hitchcock Medical Center.",
@@ -599,7 +593,6 @@ test("transport idiom strip covers named facilities and treatment phrasing", () 
     ).filter((t) => t === "Hospitals"),
     [],
   );
-  // Real institutional coverage still matches
   assert.ok(
     findMentionTerms(
       "Dartmouth-Hitchcock Medical Center announces new birthing pavilion program",
@@ -773,7 +766,6 @@ test("parseSummaryResponse applies the relevance verdict", () => {
   );
   assert.equal(batch[0].relevant, false);
   assert.equal(batch[1].relevant, true);
-  // Missing verdict defaults to relevant — only explicit false excludes
   assert.equal(batch[2].relevant, true);
 });
 
@@ -923,10 +915,6 @@ test("deterministic relevance rejects out-of-region low-priority false positives
     undefined,
   );
 
-  // An in-state crash brief that only name-drops a hospital is still a low
-  // priority false positive. The out-of-region rule cannot catch it, because
-  // Townshend supplies a genuine Vermont signal, so the crash-brief rule
-  // rejects it on the incidental provider mention instead.
   const townshendCrash = applyDeterministicRelevance({
     sourceName: "MyChamplainValley",
     title: "Three injured, one seriously, in Townshend crash",
@@ -962,7 +950,6 @@ test("failure streaks retry pending alerts and stop after endpoint delivery", ()
   assert.equal(results[2].consecutiveFailures, 1);
   assert.equal(results[3].consecutiveFailures, 0);
 
-  // A failed delivery remains pending after the threshold run.
   assert.deepEqual(
     selectFailureAlerts(results, 24, endpointIds).map((result) => result.name),
     ["Flaky Facebook"],
@@ -1255,7 +1242,6 @@ test("hospital term ignores crime/accident transport briefs", () => {
     ).filter((t) => t === "Hospitals"),
     [],
   );
-  // But a real hospital story still matches even with the idiom present
   assert.ok(
     findMentionTerms(
       "Patient taken to the hospital sues hospital over billing practices",
@@ -1301,7 +1287,6 @@ test("summary prompt and response round-trip applies summaries", () => {
   assert.equal(batch[0].summary, "UVM cut jobs.");
   assert.equal(batch[1].reason, "Names BCBSVT");
 
-  // Malformed responses apply nothing and don't throw
   assert.equal(parseSummaryResponse("not json", batch), 0);
   assert.equal(parseSummaryResponse('{"a":1}', batch), 0);
 });
@@ -1812,8 +1797,6 @@ test("mergeWithArchive drops future-dated stories beyond clock skew", () => {
 });
 
 test("collectFeedItems skips sources whose date window has closed", async () => {
-  // Closed-window sources are skipped before any fetch, so this test runs
-  // with zero network access.
   const expired = {
     name: "Google News Blue Cross VT Backfill Since Jan 1 2026",
     feedUrl: "https://news.google.com/rss/search?q=backfill",
@@ -1832,7 +1815,6 @@ test("collectFeedItems skips sources whose date window has closed", async () => 
   );
 
   assert.deepEqual(items, []);
-  // Results stay in source-list order even though sources fetch concurrently.
   assert.deepEqual(
     sourceResults.map((result) => result.name),
     [expired.name, expiredToo.name],
@@ -1842,8 +1824,6 @@ test("collectFeedItems skips sources whose date window has closed", async () => 
   assert.equal(sourceResults[0].itemCount, 0);
   assert.match(sourceResults[0].note, /window closed/i);
 
-  // Still open one second before the boundary (would fetch, so only check
-  // the predicate, not collectFeedItems).
   assert.equal(
     isSourceWindowClosed(expired, new Date("2026-06-12T23:59:59Z")),
     false,
@@ -2381,7 +2361,6 @@ test("parseUvmHealthNewsroomItems extracts dated newsroom cards", () => {
     items[0].link,
     "https://www.uvmhealth.org/newsroom/uvm-health-announces-elimination-of-76-positions",
   );
-  // Bare card dates resolve in the local zone, so compare calendar parts.
   assert.equal(items[0].pubDate.getFullYear(), 2026);
   assert.equal(items[0].pubDate.getMonth(), 5);
   assert.equal(items[0].pubDate.getDate(), 9);
@@ -2411,9 +2390,6 @@ test("parseUvmHealthNewsroomItems reads the complete search-result card shape", 
 
   assert.equal(items.length, 1);
   assert.equal(items[0].title, "A Screening Saved her Life");
-  // The card carries a bare date, which Date resolves in the runner's local
-  // zone. Assert the calendar day rather than an instant, so the test holds
-  // outside UTC as well as inside CI.
   assert.equal(items[0].pubDate.getFullYear(), 2026);
   assert.equal(items[0].pubDate.getMonth(), 7);
   assert.equal(items[0].pubDate.getDate(), 27);
@@ -2538,8 +2514,6 @@ test("parseFacebookPageHtml extracts public post links when page HTML exposes th
 });
 
 test("parseFacebookEmbeddedPosts extracts the server-rendered post from real page HTML", () => {
-  // Facebook's no-login page HTML embeds the latest post as JSON-escaped
-  // script data; there are no post links in anchor tags.
   const html = `<html><head><title>VTDigger</title></head><body>
     <script>requireLazy(["JSScheduler"],{"post_id":"1602446425217693",
     "message":{"text":"BlueCross BlueShield wants to offer a new suite of cheaper plans. \\u201cWe went hunting,\\u201d an executive said."},
@@ -2566,7 +2540,6 @@ test("parseFacebookEmbeddedPosts extracts the server-rendered post from real pag
     new Date(1781270103 * 1000).toISOString(),
   );
 
-  // parseFacebookPageHtml prefers the embedded path on the same HTML
   const items = parseFacebookPageHtml(html, source);
   assert.equal(items.length, 1);
   assert.equal(items[0].link, embedded[0].link);
@@ -2748,8 +2721,6 @@ test("buildSnippet does not center on stripped transport idioms", () => {
   const text = `Driver was taken to the hospital after the crash. ${filler}Copley Hospital announced a new billing initiative.`;
   const snippet = buildSnippet(text, TOPIC_TERMS);
 
-  // The real institutional mention is the match target; the accident
-  // transport idiom near the start is stripped and outside the window.
   assert.match(snippet, /Copley Hospital announced/);
   assert.doesNotMatch(snippet, /taken to the hospital/);
 });
@@ -3717,7 +3688,6 @@ test("itemSection splits stories into the clip email's three sections", () => {
     itemSection({ title: "CMS freezes exchange broker enrollment", matchedTerms: ["ACA & marketplace"] }),
     SECTION_NATIONAL,
   );
-  // A Vermont publisher's name on a syndicated national story is not local.
   assert.equal(
     itemSection({
       title: "Review finds millionaires on Ohio's Medicaid roles - Vermont Community Newspaper Group",
@@ -3770,8 +3740,6 @@ test("clip-email seed rows keep their section and skip reference-only rows", () 
   assert.equal(itemCategory(brand), CATEGORY_BRAND);
   assert.equal(itemSection(brand), SECTION_BRAND);
 
-  // A Vermont clip is must-include but is not brand coverage, so it is filed
-  // under Vermont news and never scored for sentiment.
   assert.equal(vermont.trackerSection, "vermont");
   assert.equal(itemCategory(vermont), CATEGORY_TOPIC);
   assert.equal(itemSection(vermont), SECTION_VERMONT);
@@ -3933,16 +3901,12 @@ test("reader carries the restored presentation gate and exposes comment disclosu
   const trends = await readFile(path.resolve(process.cwd(), "site", "trends.html"), "utf8");
   const gate = await readFile(path.resolve(process.cwd(), "site", "gate.js"), "utf8");
 
-  // The presentation gate came back on 2026-09-28: gate.css in <head>, the
-  // early check for returning visitors, and gate.js at the start of <body>.
-  // The page container stays plain; gate.css hides it until unlocked.
   assert.match(reader, /<div class="page" id="reader-page">/);
   for (const page of [reader, trends]) {
     assert.match(page, /<link rel="stylesheet" href="gate\.css">\s*<script>\s*try \{ if \(localStorage\.getItem\("blueNewsAuth"\) === "true"\)/);
     assert.match(page, /<body>\s*<!-- feature: password-gate -->\s*<script src="gate\.js"><\/script>/);
   }
   assert.match(trends, /CeruleanGate\.whenUnlocked\(start\)/);
-  // The password is stored only as a hash; the plain value never ships.
   assert.match(gate, /PASSWORD_SHA256 = "[0-9a-f]{64}"/);
   assert.doesNotMatch(gate + reader + trends, /kukui-webworm-gradus/);
   assert.match(reader, /<title>Cerulean News[^<]*<\/title>/);
@@ -4313,14 +4277,12 @@ test("readResponseTextWithLimit decodes normal bodies and rejects oversized ones
     "Blue Cross VT update",
   );
 
-  // Body larger than the cap is rejected mid-stream and marked non-retryable.
   const big = new Response("x".repeat(2048));
   await assert.rejects(
     () => readResponseTextWithLimit(big, 1024),
     (error) => /exceeds 1024 bytes/.test(error.message) && error.nonRetryable === true,
   );
 
-  // A content-length header over the cap short-circuits before reading.
   const declared = new Response("tiny body", {
     headers: { "content-length": "999999" },
   });
@@ -4376,7 +4338,6 @@ test("fetchText retries 429 responses honoring Retry-After in both forms", async
       return;
     }
     if (hits === 2) {
-      // HTTP-date form: one second in the future.
       response.writeHead(429, {
         "retry-after": new Date(Date.now() + 1000).toUTCString(),
       });
@@ -4442,7 +4403,6 @@ test("fetchText retries HTTP 408 but not other 4xx errors", async () => {
 });
 
 test("readResponseTextWithLimit decodes non-UTF-8 charsets", async () => {
-  // "Montpelier’s" with a Windows-1252 right single quote (0x92).
   const win1252Body = Buffer.from("Montpelier\x92s premiums", "latin1");
 
   const declared = new Response(win1252Body, {
@@ -4453,7 +4413,6 @@ test("readResponseTextWithLimit decodes non-UTF-8 charsets", async () => {
     "Montpelier’s premiums",
   );
 
-  // No header charset: the XML prolog declaration is honored instead.
   const prologBody = Buffer.from(
     '<?xml version="1.0" encoding="ISO-8859-1"?><rss><channel><title>Qu\xe9bec health</title></channel></rss>',
     "latin1",
@@ -4463,7 +4422,6 @@ test("readResponseTextWithLimit decodes non-UTF-8 charsets", async () => {
   });
   assert.match(await readResponseTextWithLimit(sniffed), /Québec health/);
 
-  // Plain UTF-8 stays the default.
   const utf8 = new Response("Café stays café");
   assert.equal(await readResponseTextWithLimit(utf8), "Café stays café");
 });
@@ -4605,13 +4563,11 @@ test("enrichAndFilterItems prunes expired cache entries unless validators remain
 });
 
 test("readResponseTextWithLimit prefers valid UTF-8 over a mislabeled charset", async () => {
-  // Real UTF-8 bytes behind a classic Apache AddDefaultCharset misconfig.
   const mislabeled = new Response(Buffer.from("Café in Montpelier", "utf8"), {
     headers: { "content-type": "text/xml; charset=iso-8859-1" },
   });
   assert.equal(await readResponseTextWithLimit(mislabeled), "Café in Montpelier");
 
-  // A UTF-8 BOM outranks the declared charset and is stripped.
   const withBom = new Response(
     Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("Café", "utf8")]),
     { headers: { "content-type": "text/html; charset=windows-1252" } },
@@ -4624,7 +4580,6 @@ test("fetchText gives up in-run when Retry-After exceeds the sleep cap, and cool
   const server = createServer((_request, response) => {
     hits += 1;
     response.writeHead(429, {
-      // Far-future HTTP-date form: a clock-skewed server.
       "retry-after": new Date("2031-01-01T00:00:00Z").toUTCString(),
     });
     response.end("come back much later");
@@ -4655,14 +4610,11 @@ test("fetchText gives up in-run when Retry-After exceeds the sleep cap, and cool
       crawlState,
     );
 
-    // One attempt only: the requested backoff exceeds what an in-run retry
-    // can honor, so retrying sooner would just hammer the server.
     assert.equal(hits, 1);
     assert.ok(Date.now() - startedMs < 10000, "no long retry sleep");
     assert.equal(sourceResults[0].ok, true);
     assert.match(sourceResults[0].primaryError, /HTTP 429/);
 
-    // The persisted cooldown is capped (24h), not the ~4.5 years requested.
     const cooldownUntil = new Date(
       crawlState.sourceState["Skewed Outlet"].primaryCooldownUntil,
     );
@@ -4676,8 +4628,6 @@ test("fetchText gives up in-run when Retry-After exceeds the sleep cap, and cool
   }
 });
 
-// bluecrossvt.org is the subject of this feed, so its politeness settings get
-// held in place by tests rather than by comments alone.
 const BLUE_CROSS_NEWS_URL = "https://www.bluecrossvt.org/health-community/news";
 
 test("bluecrossvt.org gets a slower shared queue and honors its cache headers", () => {
@@ -4686,7 +4636,6 @@ test("bluecrossvt.org gets a slower shared queue and honors its cache headers", 
   assert.equal(policy.throttleGroup, "bluecrossvt.org");
   assert.ok(policy.throttleDelayMs >= 5000);
   assert.ok(policy.honorCacheControl);
-  // Every other outlet keeps the global defaults.
   assert.equal(politenessPolicyFor("https://vtdigger.org/feed/"), null);
 });
 
@@ -4694,7 +4643,6 @@ test("Cache-Control freshness subtracts Age and respects the cap", () => {
   const now = new Date("2026-08-07T12:00:00Z");
   const headersFor = (values) => ({ get: (name) => values[name] ?? "" });
 
-  // max-age 86400 with Age 3600 leaves 23h; the cap passed here clamps it.
   assert.equal(
     freshUntilFromHeaders(
       headersFor({ "cache-control": "max-age=86400, public", age: "3600" }),
@@ -4703,7 +4651,6 @@ test("Cache-Control freshness subtracts Age and respects the cap", () => {
     ),
     "2026-08-07T18:00:00.000Z",
   );
-  // Under the cap, the server's own remaining lifetime is used verbatim.
   assert.equal(
     freshUntilFromHeaders(
       headersFor({ "cache-control": "max-age=7200", age: "1800" }),
@@ -4712,7 +4659,6 @@ test("Cache-Control freshness subtracts Age and respects the cap", () => {
     ),
     "2026-08-07T13:30:00.000Z",
   );
-  // No reusable signal: no-store, no max-age, or already stale.
   assert.equal(freshUntilFromHeaders(headersFor({ "cache-control": "no-store" }), now), "");
   assert.equal(freshUntilFromHeaders(headersFor({ "cache-control": "public" }), now), "");
   assert.equal(
@@ -4728,8 +4674,6 @@ test("a weak ETag the origin ignores stops being sent, so revalidation returns 3
   const requests = [];
   const etag = 'W/"1786040101"';
   const lastModified = "Thu, 06 Aug 2026 18:15:01 GMT";
-  // Mimics bluecrossvt.org: advertises a weak ETag it never validates, but
-  // honors If-Modified-Since when If-None-Match is absent.
   const server = createServer((request, response) => {
     requests.push({
       ifNoneMatch: request.headers["if-none-match"] || "",
@@ -4822,7 +4766,6 @@ test("a source stays unfetched while the origin's declared cache is still fresh"
     assert.equal(metrics.collection.cacheFreshSkips, 1);
     assert.equal(fresh.sourceResults[0].ok, true);
 
-    // Once the window lapses the source is fetched again.
     const later = new Date("2026-08-07T18:00:00Z");
     await collectFeedItems([source], later, crawlState, { collection: {} });
     assert.equal(requestCount, 1);
@@ -4914,7 +4857,6 @@ test("crawl state round-trips freshUntil and preferLastModified through the audi
   assert.equal(headers.freshUntil, "2026-08-07T18:00:00.000Z");
   assert.equal(headers.preferLastModified, true);
 
-  // A malformed freshUntil is dropped rather than parking the source forever.
   const bad = normalizeCrawlState({
     sourceState: {
       X: { feedHeaders: { "https://x.test/": { checkedAt: "now", freshUntil: "soon" } } },
@@ -4926,7 +4868,6 @@ test("crawl state round-trips freshUntil and preferLastModified through the audi
 test("every curated source is either a registered Vermont outlet or an explicit exception", () => {
   const nonRegionalSourceNames = new Set([
     ...BROAD_NATIONAL_SOURCE_NAMES,
-    // Google News search feeds have no single home region.
     "Google News Blue Cross Site Search",
     "Google News Blue Cross Phrase Search",
     "Google News Blue Cross Spelling Variant Search",
@@ -4947,7 +4888,6 @@ test("every curated source is either a registered Vermont outlet or an explicit 
     "Google News Health Insurance Search",
     "Google News Health Trade Search",
     "Google News National Health Policy Search",
-    // Neighboring outlets, searched with Vermont in the query.
     "New Hampshire Public Radio",
     "The Keene Sentinel",
     "Press-Republican",
@@ -4955,10 +4895,7 @@ test("every curated source is either a registered Vermont outlet or an explicit 
     "WMUR",
     "NEWS10 ABC",
     "The Berkshire Eagle",
-    // A curated backfill spans every outlet the team logged, so it has no
-    // single home region of its own.
     "Media Tracker Backfill",
-    // Brand-owned listings classify as brand regardless of region.
     "BCBSA Association News",
   ]);
 
@@ -4974,8 +4911,6 @@ test("every curated source is either a registered Vermont outlet or an explicit 
 });
 
 test("Vermont outlets keep their regional signal through town and county names that collide with states", () => {
-  // Washington County is a Vermont county; pre-fix this read as Washington
-  // state and the item was rejected as out-of-region.
   const washingtonCounty = {
     sourceName: "Times Argus",
     title: "Washington County clinics expand evening hours",
@@ -4985,7 +4920,6 @@ test("Vermont outlets keep their regional signal through town and county names t
   };
   assert.equal(applyDeterministicRelevance(washingtonCounty).relevant, undefined);
 
-  // Georgia is a town in Franklin County, Vermont.
   const georgiaTown = {
     sourceName: "VTDigger",
     title: "Georgia residents weigh in on a school health program",
@@ -4995,7 +4929,6 @@ test("Vermont outlets keep their regional signal through town and county names t
   };
   assert.equal(applyDeterministicRelevance(georgiaTown).relevant, undefined);
 
-  // Small outlets newly registered as Vermont sources keep local coverage.
   const cabot = {
     sourceName: "Cabot Chronicle",
     title: "Town report highlights public health programs",
@@ -5005,8 +4938,6 @@ test("Vermont outlets keep their regional signal through town and county names t
   };
   assert.equal(applyDeterministicRelevance(cabot).relevant, undefined);
 
-  // The strip must not rescue national outlets: an unregistered source
-  // naming Georgia with no policy angle stays rejected.
   const georgiaState = {
     sourceName: "CNN Health",
     title: "A Georgia town approves a new clinic",
@@ -5065,11 +4996,6 @@ test("generateFeed creates each configured output directory", async () => {
 });
 
 test("Blue Cross brand searches stay small and never mix site: with phrases", () => {
-  // Live measurement (WORKLOG 2026-08-25): the original combined 23-term
-  // query returned 3 items while its own terms unioned to 49, and queries
-  // mixing site: operators with quoted phrases collapsed hardest. These
-  // invariants keep the brand searches inside the shape that Google News
-  // actually evaluates.
   const brandSources = DEFAULT_SOURCES.filter((source) =>
     source.name.startsWith("Google News Blue Cross"),
   );
@@ -5096,8 +5022,6 @@ test("Blue Cross brand searches stay small and never mix site: with phrases", ()
 });
 
 test("fetchText surfaces the undici cause code on network failures", async () => {
-  // Nothing listens on this high loopback port, so the connection is
-  // refused immediately.
   await assert.rejects(
     () => fetchText("http://127.0.0.1:47654/feed.xml", "text/plain"),
     (error) => /^fetch failed \(.+\)$/.test(error.message),
@@ -5165,7 +5089,6 @@ test("every origin's Cache-Control freshness is honored up to the global cap", a
     await collectFeedItems([source], now, crawlState, { collection: {} });
     assert.equal(requestCount, 1, "a fresh cached copy must not be re-fetched");
 
-    // After the cap lapses, the source is fetched again.
     await collectFeedItems(
       [source],
       new Date("2026-08-25T13:01:00Z"),
@@ -5215,10 +5138,6 @@ test("RSS_GLOBAL_CACHE_FRESHNESS_CAP_MS=0 disables non-policy freshness deferral
   }
 });
 
-// ---------------------------------------------------------------------------
-// Sentiment (media-tracker parity)
-// ---------------------------------------------------------------------------
-
 test("SENTIMENT_VALUES matches the tracker's five-point scale", () => {
   assert.deepEqual(SENTIMENT_VALUES, [
     "positive",
@@ -5230,7 +5149,6 @@ test("SENTIMENT_VALUES matches the tracker's five-point scale", () => {
 });
 
 test("normalizeSentiment repairs the tracker's real-world spellings", () => {
-  // Values observed verbatim in Media Tracker.xlsx.
   assert.equal(normalizeSentiment("Postive "), "positive");
   assert.equal(normalizeSentiment("neuttral to positive"), "neutral to positive");
   assert.equal(normalizeSentiment("Neutral"), "neutral");
@@ -5260,7 +5178,6 @@ test("shouldScoreSentiment covers brand news only", () => {
   };
   assert.equal(shouldScoreSentiment(brandNews), true);
 
-  // Vermont health care stories that never name us are out of scope.
   assert.equal(
     shouldScoreSentiment({
       matchedTerms: ["hospital"],
@@ -5269,7 +5186,6 @@ test("shouldScoreSentiment covers brand news only", () => {
     false,
   );
 
-  // Our own posts are owned content, not press coverage.
   assert.equal(
     shouldScoreSentiment({
       matchedTerms: ["BCBSVT"],
@@ -5278,7 +5194,6 @@ test("shouldScoreSentiment covers brand news only", () => {
     false,
   );
 
-  // Facebook items are social, not press coverage.
   assert.equal(
     shouldScoreSentiment({
       matchedTerms: ["BCBSVT"],
@@ -5309,7 +5224,6 @@ test("buildSummaryPrompt flags which articles get a sentiment score", () => {
   assert.match(prompt, /MENTIONS BCBSVT: yes/);
   assert.match(prompt, /MENTIONS BCBSVT: no/);
   assert.match(prompt, /neutral to negative/);
-  // The four judging rules taken from the tracker must reach the model.
   assert.match(prompt, /tone TOWARD BCBSVT specifically/);
   assert.match(prompt, /Weight the headline heavily/);
   assert.match(prompt, /Weight mention prominence/);
@@ -5333,7 +5247,6 @@ test("parseSummaryResponse scores brand items and ignores stray scores", () => {
       sourceName: "VermontBiz",
       matchedTerms: ["BCBSVT"],
       link: "https://vermontbiz.com/news/award",
-      // A Jev score from an earlier label must not survive a new Gemini label.
       sentimentScore: 30,
     },
     {
@@ -5359,7 +5272,6 @@ test("parseSummaryResponse scores brand items and ignores stray scores", () => {
         summary: "Board reviews the hospital budget.",
         reason: "Cost pressure affects premiums",
         relevant: true,
-        // A stray score on a topic-only story must be dropped locally.
         sentiment: "negative",
         sentimentReason: "should not survive",
       },
@@ -5402,7 +5314,6 @@ test("parseSummaryResponse drops an unusable sentiment value", () => {
 
   assert.equal(batch[0].summary, "BCBSVT issued a statement.");
   assert.equal(batch[0].sentiment, undefined);
-  // The pass still counts, so a re-score does not retry it every run.
   assert.equal(batch[0].sentimentRubric, SENTIMENT_RUBRIC_VERSION);
 });
 
@@ -5458,8 +5369,6 @@ test("buildRss renders the sentiment line for scored items", () => {
 });
 
 test("generateFeed preserves sentiment across an archive round-trip", async () => {
-  // The audit JSON is the persistence layer, so a scored item must survive a
-  // run with no network. If it does not, every run re-scores and burns quota.
   const workdir = await mkdtemp(path.join(tmpdir(), "vt-news-sentiment-"));
   const rssOutputPath = path.join(workdir, "feed.rss");
   const jsonOutputPath = path.join(workdir, "feed.json");
@@ -5504,14 +5413,11 @@ test("generateFeed preserves sentiment across an archive round-trip", async () =
     output.items[0].sentimentReason,
     "Award coverage naming us favorably",
   );
-  // A re-score resumes from this stamp, so it must persist too.
   assert.equal(output.items[0].sentimentRubric, SENTIMENT_RUBRIC_VERSION);
   assert.equal(output.items[0].sentimentScore, 88);
 });
 
 test("itemOutletName recovers the publisher behind a Google News search", () => {
-  // 84% of brand items arrive via a search feed whose name is the query, not
-  // the outlet, so the link host is the only reliable source of the publisher.
   assert.equal(
     itemOutletName({
       sourceName: "Google News Search",
@@ -5520,7 +5426,6 @@ test("itemOutletName recovers the publisher behind a Google News search", () => 
     "VTDigger",
   );
 
-  // A named outlet feed is authoritative.
   assert.equal(
     itemOutletName({
       sourceName: "Some Local Paper",
@@ -5529,8 +5434,6 @@ test("itemOutletName recovers the publisher behind a Google News search", () => 
     "Some Local Paper",
   );
 
-  // Unknown host behind a search feed falls back to the bare domain, which
-  // still reads better than "Google News Search".
   assert.equal(
     itemOutletName({
       sourceName: "Google News Blue Cross Site Search",
@@ -5551,8 +5454,6 @@ test("itemOutletName recovers the publisher behind a Google News search", () => 
 });
 
 test("association pages are not scored for sentiment", () => {
-  // bcbs.com carries national association pages that match only the generic
-  // term "Blue Cross" — "Transplant Static List" and the like.
   assert.equal(
     shouldScoreSentiment({
       matchedTerms: ["Blue Cross"],
@@ -5568,7 +5469,6 @@ test("association pages are not scored for sentiment", () => {
 });
 
 test("employment platform pages are rejected without catching press coverage", () => {
-  // Job postings name us without reporting on us.
   for (const link of [
     "https://www.linkedin.com/jobs/view/clinical-support-representative-at-blue-cross-and-blue-shield-of-vermont-4459024501",
     "https://www.snagajob.com/jobs/1290274288",
@@ -5594,7 +5494,6 @@ test("employment platform pages are rejected without catching press coverage", (
     false,
   );
 
-  // A hand-curated entry remains authoritative, even on a platform URL.
   assert.equal(
     applyDeterministicRelevance({
       link: "https://www.linkedin.com/jobs/view/curated-example",
@@ -5605,7 +5504,6 @@ test("employment platform pages are rejected without catching press coverage", (
     true,
   );
 
-  // A newsroom whose path contains a job word is still press.
   assert.equal(
     isJobListingItem({ link: "https://vtdigger.org/jobs-report" }),
     false,
@@ -5814,8 +5712,6 @@ test("buildSummaryPrompt carries the tracker's worked examples", () => {
     },
   ]);
 
-  // Calibration is carried by examples, not by prose alone: a model working
-  // from the rules only scored routine favourable coverage as neutral.
   assert.match(prompt, /2026 Best of Business in Vermont recipients announced/);
   assert.match(prompt, /SENTIMENT: positive/);
   assert.match(prompt, /SENTIMENT: neutral to negative/);
@@ -5823,7 +5719,6 @@ test("buildSummaryPrompt carries the tracker's worked examples", () => {
   assert.match(prompt, /Ordinary favourable presence IS positive/);
   assert.match(prompt, /Do not hedge toward neutral when the excerpt is thin/);
 
-  // Every point on the scale must be represented, or the anchor is lopsided.
   for (const value of SENTIMENT_VALUES) {
     assert.ok(
       prompt.includes(`SENTIMENT: ${value}`),
@@ -5833,9 +5728,6 @@ test("buildSummaryPrompt carries the tracker's worked examples", () => {
 });
 
 test("payer trade press is sourced through site-scoped searches", () => {
-  // All three block direct crawling, so they are reached via Google News.
-  // Scoped to Vermont: an unscoped site: search returns the national Blues
-  // firehose, which is not coverage of us.
   const expected = [
     ["Becker's Payer Issues", "beckerspayer.com"],
     ["Modern Healthcare", "modernhealthcare.com"],
@@ -5849,11 +5741,8 @@ test("payer trade press is sourced through site-scoped searches", () => {
     assert.ok(query.includes(`site:${host}`), `${name}: ${query}`);
     assert.equal(source.isSearchFeed, true, name);
     assert.equal(source.scanArticle, false, name);
-    // A `when:` bound made Google News fall back to unrelated results, so the
-    // date window is enforced locally instead.
     assert.ok(!/when:/.test(query), `${name} must not carry a when: bound`);
     assert.ok(source.maxItemAgeDays > 0, `${name} needs a local date window`);
-    // The broad-national gate is the second guard against other-Blues noise.
     assert.ok(
       BROAD_NATIONAL_SOURCE_NAMES.has(name),
       `${name} must be gated as broad national`,
@@ -5862,9 +5751,6 @@ test("payer trade press is sourced through site-scoped searches", () => {
 });
 
 test("a bare Blue Cross match must be corroborated by Vermont", () => {
-  // The brand matcher accepts a plain "Blue Cross", which is right for
-  // surfacing a story but too loose to score: it had scored a BCBS
-  // Massachusetts story and a generic "new Blue Cross CEO" piece.
   const massachusetts = {
     matchedTerms: ["Blue Cross"],
     title: "Blue Cross, Cooley Dickinson assure Medicare Advantage patients",
@@ -5874,7 +5760,6 @@ test("a bare Blue Cross match must be corroborated by Vermont", () => {
   assert.equal(namesBlueCrossVermont(massachusetts), false);
   assert.equal(shouldScoreSentiment(massachusetts), false);
 
-  // A Vermont outlet on a bare match is ours.
   const sevenDays = {
     matchedTerms: ["Blue Cross"],
     title: "In Ad Campaign, Blue Cross Asks Patients to Shop Around",
@@ -5884,7 +5769,6 @@ test("a bare Blue Cross match must be corroborated by Vermont", () => {
   assert.equal(namesBlueCrossVermont(sevenDays), true);
   assert.equal(shouldScoreSentiment(sevenDays), true);
 
-  // So is a bare match with Vermont in the text.
   assert.equal(
     namesBlueCrossVermont({
       matchedTerms: ["Blue Cross"],
@@ -5894,7 +5778,6 @@ test("a bare Blue Cross match must be corroborated by Vermont", () => {
     true,
   );
 
-  // A Vermont-specific brand term never needs corroboration.
   assert.equal(
     namesBlueCrossVermont({
       matchedTerms: ["BCBSVT"],
@@ -5906,7 +5789,6 @@ test("a bare Blue Cross match must be corroborated by Vermont", () => {
 });
 
 test("social video is not press and is not scored", () => {
-  // itemSourceType only knows Facebook, so these arrive labelled "News".
   const tiktok = {
     matchedTerms: ["Blue Cross"],
     title: "How to Find Insurance Policy Number on Insurance Card",
@@ -5922,9 +5804,6 @@ test("social video is not press and is not scored", () => {
 });
 
 test("a stale score is dropped at the publishing boundary", () => {
-  // An item that loses eligibility already has a summary, so it never
-  // re-enters the Gemini batch where the score would be cleared. Publishing
-  // has to be the gate, or the stale score persists in the archive forever.
   const summary = buildJsonSummary(
     [
       {
@@ -5964,10 +5843,6 @@ test("a stale score is dropped at the publishing boundary", () => {
 });
 
 test("dedupe keeps successive roundup editions apart", () => {
-  // Stripping any trailing "- ..." to remove an outlet suffix also removed the
-  // date from "Health Briefs - Jan 22, 2026", so every briefs edition
-  // collapsed into one and each roundup after the first was discarded. That is
-  // exactly where a sponsorship or event mention tends to live.
   const editions = [
     {
       title: "Health Briefs - Jan 22, 2026",
@@ -5990,8 +5865,6 @@ test("dedupe keeps successive roundup editions apart", () => {
   ];
   assert.equal(dedupeResolvedItems(editions).length, 3);
 
-  // The outlet suffix is still stripped when it carries no date, so the same
-  // story from one outlet does not appear twice.
   const sameStory = [
     {
       title: "Blue Cross VT files 2027 rates - Times Argus",
@@ -6054,15 +5927,11 @@ test("the media tracker seed parses into feed items", () => {
   const [item] = items;
   assert.equal(item.fromMediaTracker, true);
   assert.equal(item.trackerOutlet, "VT Digger");
-  // The topic column carries the brand evidence a headline often lacks.
   assert.match(item.feedContent, /BCBSVT contract negotiations/);
   assert.equal(item.pubDate.toISOString(), "2026-03-01T12:00:00.000Z");
 });
 
 test("a curated entry survives without a term match and outranks retention", () => {
-  // Roughly 40% of the tracker names us only in the article body, which the
-  // seed cannot see, so a term match cannot be the gate. And most of the list
-  // predates the three-month retention window.
   const curated = {
     title: "Rising health care costs strain Vermont families",
     link: "https://vtdigger.org/2025/12/10/costs",
@@ -6077,13 +5946,10 @@ test("a curated entry survives without a term match and outranks retention", () 
   const merged = mergeWithArchive([curated], [], new Date("2026-08-27T12:00:00Z"));
   assert.equal(merged.length, 1, "a curated item must outlive the retention window");
   assert.equal(itemOutletName({ ...curated, trackerOutlet: "VT Digger" }), "VTDigger");
-  // Provenance stands in for the Vermont corroboration a bare match needs.
   assert.equal(namesBlueCrossVermont({ fromMediaTracker: true }), true);
 });
 
 test("a curated clip is never vetoed or deduped away", () => {
-  // The summarizer sees only a headline and a topic note, so its relevance
-  // veto is worse-informed than the person who logged the clip.
   const batch = [
     {
       title: "Payers pitch 2027 ACA rates: 7 updates",
@@ -6101,7 +5967,6 @@ test("a curated clip is never vetoed or deduped away", () => {
   );
   assert.equal(batch[0].relevant, true);
 
-  // And it outranks a crawler copy when titles collide.
   const curated = {
     title: "Blue Cross VT files 2027 rates",
     link: "https://www.timesargus.com/tracker-url",
@@ -6122,10 +5987,6 @@ test("a curated clip is never vetoed or deduped away", () => {
 });
 
 test("a negative article cache never drops a curated clip", async () => {
-  // An earlier crawl can fetch a URL, find nothing worth keeping, and cache
-  // that verdict. Three tracker entries were dropped there, before the
-  // always-include path could run, because the crawler had already seen the
-  // same URLs. A hand-logged clip outranks that cached verdict.
   const articleCache = {
     "https://www.beckerspayer.com/payer/7-blue-cross-blue-shield-updates/": {
       url: "https://www.beckerspayer.com/payer/7-blue-cross-blue-shield-updates/",
@@ -6248,9 +6109,6 @@ test("a matched cache entry without terms keeps curated classification", async (
 });
 
 test("standing context reaches the prompt only for the stories it applies to", () => {
-  // The residual gap after calibration was context, not rubric: the tracker
-  // reads coverage of proposing VT Basic as adverse and coverage of
-  // withdrawing it as favourable, which inverts the headlines.
   const onStoryline = {
     title: "BlueCross BlueShield of VT pulls its proposed lower-cost plan",
     sourceName: "VTDigger",
@@ -6274,7 +6132,6 @@ test("standing context reaches the prompt only for the stories it applies to", (
   assert.match(prompt, /STORYLINE: VT Basic lower-cost plan/);
   assert.match(prompt, /Standing context from the communications team/);
 
-  // A batch that touches no storyline must not carry the section at all.
   const quiet = buildSummaryPrompt([unrelated]);
   assert.ok(
     !/Standing context from the communications team/.test(quiet),
@@ -6283,8 +6140,6 @@ test("standing context reaches the prompt only for the stories it applies to", (
 });
 
 test("a malformed context file never stops a run", () => {
-  // The file belongs to the team, so a typo in it must degrade to "no
-  // storylines" rather than break the hourly generation.
   assert.deepEqual(matchStorylines({ title: "anything" }, []), []);
   assert.deepEqual(
     matchStorylines(
@@ -6296,9 +6151,6 @@ test("a malformed context file never stops a run", () => {
 });
 
 test("a re-score sweeps oldest-first so it can reach the whole archive", () => {
-  // Items arrive newest first. A re-score that took the head would redo the
-  // same newest N every run and never reach older items, which is how a set
-  // of June clips sat on stale scores through repeated re-scores.
   const pending = [
     { title: "newest" },
     { title: "middle" },
@@ -6313,7 +6165,6 @@ test("a re-score sweeps oldest-first so it can reach the whole archive", () => {
     orderItemsForRun(pending, false).map((i) => i.title),
     ["newest", "middle", "oldest"],
   );
-  // Ordering must not mutate the caller's array.
   assert.equal(pending[0].title, "newest");
 });
 
@@ -6333,30 +6184,22 @@ test("pending selection picks up coverage that still needs a score", () => {
   };
   const rejected = { ...brand, relevant: false };
 
-  // Brand coverage with a summary but no score still needs a pass.
   assert.deepEqual(selectPendingSummaryItems([brand, topic, scored]), [brand]);
-  // A re-score takes every eligible item, scored or not.
   assert.deepEqual(
     selectPendingSummaryItems([brand, topic, scored], { rescoreSentiment: true }),
     [brand, scored],
   );
-  // An item already scored under the current rubric has been re-scored, so a
-  // later capped run moves past it instead of redoing the same oldest batch.
   const rescored = { ...scored, sentimentRubric: SENTIMENT_RUBRIC_VERSION };
   const staleRubric = { ...scored, sentimentRubric: "2000-01-01" };
   assert.deepEqual(
     selectPendingSummaryItems([rescored, staleRubric], { rescoreSentiment: true }),
     [staleRubric],
   );
-  // Outside a re-score the rubric stamp changes nothing.
   assert.deepEqual(selectPendingSummaryItems([rescored, staleRubric]), []);
-  // A sentiment-only re-score does not revisit rejected items.
   assert.deepEqual(
     selectPendingSummaryItems([rejected], { rescoreSentiment: true }),
     [],
   );
-  // A relevance re-judge must revisit rejected items, since its purpose is
-  // to apply a changed relevance rubric to every archived verdict.
   assert.deepEqual(
     selectPendingSummaryItems([rejected], { rejudgeAll: true }),
     [rejected],
@@ -6732,17 +6575,12 @@ test("applyBackfillWindow swaps the rolling window for explicit bounds", () => {
   const q = new URL(out.feedUrl).searchParams.get("q");
   assert.match(q, /after:2026-09-05 before:2026-09-14/);
   assert.doesNotMatch(q, /when:\d+d/);
-  // Site scoping and terms survive the rewrite.
   assert.match(q, /site:example\.com/);
   assert.match(q, /hospital/);
-  // The rolling minimum is cleared so it cannot discard the whole window.
   assert.equal(out.maxItemAgeDays, undefined);
   assert.equal(out.minPubDate, "2026-09-04T00:00:00Z");
-  // No maxPubDate: isSourceWindowClosed skips any source whose maxPubDate has
-  // passed, which would make every backfill run a no-op.
   assert.equal(out.maxPubDate, undefined);
   assert.equal(isSourceWindowClosed(out, new Date("2026-09-18T00:00:00Z")), false);
-  // A cached response answers the old question, so the backfill must refetch.
   assert.equal(out.refetchIgnoringCache, true);
 });
 
@@ -6756,7 +6594,6 @@ test("applyBackfillWindow leaves non-search and non-Google sources untouched", (
   };
   const window = { after: "2026-09-05", before: "2026-09-14" };
   assert.deepEqual(applyBackfillWindow([rss, social, other], window), [rss, social, other]);
-  // No window means no change at all.
   assert.deepEqual(applyBackfillWindow([rss, social, other], null), [rss, social, other]);
 });
 
@@ -6776,7 +6613,6 @@ test("topic terms added from the clip-email misses match health stories and skip
   assert.ok(labels("Where to get a flu shot this fall").includes("Vaccines"));
   assert.ok(labels("Home-based care program for seniors").includes("Senior & long-term care"));
   assert.ok(labels("Regulators want more transparency on medical education").includes("Physician workforce"));
-  // Look-alikes that are not health coverage.
   assert.deepEqual(labels("Singer performs the national anthem at the game"), []);
   assert.deepEqual(labels("Many homeowners have a big insurance coverage gap"), []);
 });
@@ -6786,7 +6622,6 @@ test("the outlets with the most hand-logged clips scan article bodies for the br
   for (const name of ["WCAX", "VTDigger", "Vermont Public", "Times Argus"]) {
     assert.equal(byName.get(name).articleScanMode, "brandBody", name);
   }
-  // VermontBiz refuses the runner, so it is not body-scanned.
   assert.equal(byName.get("Vermont Business Magazine").articleScanMode, undefined);
   const variant = byName.get("Google News Blue Cross Spelling Variant Search");
   assert.notEqual(variant.scanArticle, false);

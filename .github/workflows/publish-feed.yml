@@ -47,14 +47,6 @@ on:
         type: string
         default: ""
   schedule:
-    # Asks for every 30 minutes. The repo went public on 2026-09-23, so
-    # scheduled runs use the unlimited free public-repo minutes and no longer
-    # draw on the 3,000-minute Pro allowance. GitHub delays scheduled runs
-    # under load and may drop them; from 2026-09-26 to 09-28 they started
-    # about five times a day, 2.5 to 8.3 hours apart, which is the accepted
-    # cadence. Cadence was every 4 hours while private (tightened from 3
-    # hours on 2026-09-16). Use the "Run workflow" button for an immediate
-    # refresh.
     - cron: "17,47 * * * *"
 
 env:
@@ -63,9 +55,6 @@ env:
 permissions:
   contents: read
 
-# One running and one pending publication share this group. GitHub may replace
-# a pending run; cancel-in-progress:false protects only the running one. Source
-# and live-bundle guards also prevent stale queued code or data from deploying.
 concurrency:
   group: cloudflare-pages
   cancel-in-progress: false
@@ -73,18 +62,12 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Runs are serialized (cancel-in-progress: false), so without a timeout a
-    # hung build would hold the queue for GitHub's 360-minute default and back
-    # up hours of scheduled runs. A healthy run finishes well under 30 minutes.
-    # An archive re-check run spends up to an hour on Jev calls.
     timeout-minutes: ${{ inputs.jev_rejudge_archive && 75 || 30 }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          # This workflow never pushes back to the repo; don't leave the
-          # workflow token in .git/config for later steps to read.
           persist-credentials: false
           fetch-depth: 0
 
@@ -115,20 +98,9 @@ jobs:
       - name: Run tests
         run: npm test
 
-      # The live feed-audit.json is the durable archive and summary cache.
-      # Seed it before generating so stories persist across runs and items are
-      # only summarized once (keeps Gemini usage far under free-tier quotas).
-      # LIVE_SITE_URL is the Pages project's own hostname, which resolves no
-      # matter what state the custom domain is in. SITE_URL (the public name
-      # used for feed self-links) is deliberately not used here: a DNS change
-      # on the custom domain must not stop the archive from seeding.
       - name: Seed archive from live feed
         run: node scripts/publication-guard.js seed
 
-      # The media tracker seed is the communications team's hand-kept clip
-      # log and is not committed (it was scrubbed from history 2026-09-03).
-      # It lives in the MEDIA_TRACKER_SEED_B64 secret as gzip + base64 and is
-      # materialized here for the "Media Tracker Backfill" source.
       - name: Materialize media tracker seed
         if: steps.mode.outputs.full == 'true'
         env:
@@ -136,9 +108,6 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$MEDIA_TRACKER_SEED_B64" ]; then
-            # Warn rather than fail: without the file the backfill source
-            # fails and alerts on its own, and the rest of the run still
-            # deploys. Archived tracker items persist in the live audit.
             echo "::warning::MEDIA_TRACKER_SEED_B64 secret is missing; skipping the backfill seed"
             exit 0
           fi
@@ -147,13 +116,6 @@ jobs:
           jq -e '.articles | length > 100' data/media-tracker-seed.json > /dev/null
           echo "Seed has $(jq '.articles | length' data/media-tracker-seed.json) articles"
 
-      # Kristina's daily clip emails, parsed to article rows (no recipients or
-      # message text). Too large for a 48 KB secret, so it is committed only as
-      # data/clip-emails.json.gpg and decrypted with a passphrase secret, as
-      # GitHub documents for large secrets. Blue Cross VT and Vermont rows join
-      # the backfill as must-include clips; national rows are marked
-      # referenceOnly and only teach Jev. Never print the decrypted file: logs
-      # are not redacted for this method.
       - name: Merge clip-email seed
         if: steps.mode.outputs.full == 'true'
         env:
@@ -172,7 +134,6 @@ jobs:
             --passphrase-fd 0 --output data/clip-emails.json --decrypt data/clip-emails.json.gpg
           jq -e '.articles | length > 100' data/clip-emails.json > /dev/null
           [ -f data/media-tracker-seed.json ] || echo '{"articles":[]}' > data/media-tracker-seed.json
-          # Tracker rows win on a shared URL, since they carry hand-scored sentiment.
           jq -s '
             def key: (.url // "") | ascii_downcase | sub("/+$"; "");
             (.[0].articles | map(key)) as $seen
@@ -187,70 +148,30 @@ jobs:
         env:
           SITE_URL: https://cerulean.news
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          # Shadow is the first rollout stage. Missing credentials are reported
-          # explicitly in the run log and audit metrics; publishing continues.
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           JEV_RELEVANCE: ${{ vars.JEV_RELEVANCE || 'shadow' }}
           JEV_ENFORCE_AFTER: ${{ vars.JEV_ENFORCE_AFTER || 'pending' }}
           JEV_ALIGNMENT_PROFILE: src/rubrics/editorial-alignment-v2.json
-          # A manual dispatch can raise the cap for one run; scheduled runs
-          # keep the repository setting.
           JEV_RELEVANCE_MAX_ITEMS: ${{ inputs.jev_max_items || vars.JEV_RELEVANCE_MAX_ITEMS || '25' }}
           JEV_RELEVANCE_CONCURRENCY: ${{ inputs.jev_concurrency || vars.JEV_RELEVANCE_CONCURRENCY || '2' }}
-          # Opt-in allocation inside the existing cap, not extra requests.
           JEV_SENTIMENT_RESERVED_ITEMS: ${{ inputs.jev_sentiment_reserved_items || vars.JEV_SENTIMENT_RESERVED_ITEMS || '0' }}
           JEV_REJUDGE_ARCHIVE: ${{ inputs.jev_rejudge_archive }}
-          # Team feedback votes from the mail Worker. Both are read from
-          # secrets Oliver creates after deploying it. While the token is
-          # unset the feature is off and the run is unchanged, and a failed
-          # fetch is logged and skipped. The URL falls back to the Worker's
-          # export route, so only the token secret is needed.
           FEEDBACK_EXPORT_URL: ${{ secrets.FEEDBACK_EXPORT_URL || 'https://cerulean.news/api/mail/feedback/export' }}
           FEEDBACK_EXPORT_TOKEN: ${{ secrets.FEEDBACK_EXPORT_TOKEN }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          # Team alert when new press coverage names Blue Cross VT.
           BRAND_ALERTS: "on"
-          # One-shot re-passes, opt-in from the Actions "Run workflow" dialog.
-          # Both cost Gemini calls proportional to the archive, so they are
-          # never set on the scheduled run.
           SUMMARY_RESCORE_SENTIMENT: ${{ inputs.rescore_sentiment }}
           SUMMARY_REJUDGE_ALL: ${{ inputs.rejudge_all }}
-          # Empty on scheduled runs, so the default cap applies there.
           SUMMARY_MAX_REQUESTS_PER_RUN: ${{ inputs.summary_max_requests }}
-          # One-time excerpt repair; empty (off) on scheduled runs.
           REBUILD_BRAND_EXCERPTS: ${{ inputs.rebuild_brand_excerpts }}
-          # A stall leaves days that no later run can reach: Google News search
-          # ranks by recency and each source keeps only its newest maxItems, so
-          # the stalled days are crowded out of every `when:30d` result for
-          # good. Setting both dates swaps that rolling window for explicit
-          # bounds and sweeps just the hole. Empty on scheduled runs.
           BACKFILL_AFTER: ${{ inputs.backfill_after }}
           BACKFILL_BEFORE: ${{ inputs.backfill_before }}
-          # A backfill exists to re-ask the same sources a different question,
-          # so the per-source freshness cache is exactly wrong for it: the
-          # first working sweep reused 20 cached responses and queried only 76
-          # of 97 sources. Disable the cap for backfill runs only; scheduled
-          # runs keep it, since there it is what stops every run refetching
-          # feeds that have not changed.
           RSS_CACHE_FRESHNESS_CAP_MS: ${{ (inputs.backfill_after != '' && inputs.backfill_before != '') && '0' || '' }}
           RSS_GLOBAL_CACHE_FRESHNESS_CAP_MS: ${{ (inputs.backfill_after != '' && inputs.backfill_before != '') && '0' || '' }}
-          # www.bcbs.com serves an incomplete TLS chain (leaf only, no
-          # DigiCert intermediate). Browsers recover via AIA fetching but
-          # Node deliberately does not, so every fetch failed with
-          # UNABLE_TO_VERIFY_LEAF_SIGNATURE. The missing intermediate,
-          # taken from DigiCert's own CA issuers endpoint, completes the
-          # chain; see WORKLOG 2026-08-25.
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/certs/digicert-global-g2-tls-rsa-sha256-2020-ca1.pem
         run: npm run generate
 
-      # A static-only change deploys whatever is in site/, and the seed step
-      # above refreshes only feed-audit.json. The committed feed.json and
-      # feed.rss are build artefacts that go stale the moment a scheduled run
-      # publishes, so deploying them republishes an old feed: a docs-only
-      # commit on 2026-08-27 rolled the live reader back to a June 12 archive
-      # of 129 items. Pull both reader-facing files from the live site too,
-      # and fail the run rather than deploy a stale one.
       - name: Reuse live feed for static deploy
         if: steps.mode.outputs.full != 'true'
         env:
@@ -277,13 +198,8 @@ jobs:
             return 1
           }
 
-          # Without this the deploy silently republishes a stale artefact,
-          # which is worse than a failed run: nobody notices a green tick.
           fetch_live feed.json '.items | type == "array"'
           fetch_live feed.rss rss
-          # Every established generated artifact must survive a static release.
-          # A missing or malformed response stops deployment instead of falling
-          # back to a stale committed copy. Digests have sections, not items.
           fetch_live digest.json '(.sections | type == "array") and (.html | type == "string") and (.text | type == "string")'
           fetch_live digest.html html
           fetch_live storylines.json '.storylines | type == "array"'
@@ -291,24 +207,14 @@ jobs:
           fetch_live calendar.ics ics
           fetch_live alerts.json '(.count | type == "number") and (.html | type == "string") and (.text | type == "string")'
 
-      # Full runs prerender the reader's first page during generation. A
-      # static-only deploy skips generation, so fill the committed page's
-      # empty markers from the live feed just reused above; otherwise the
-      # deploy would ship the reader with no stories in its HTML.
       - name: Prerender reader for static deploy
         if: steps.mode.outputs.full != 'true'
         run: node src/prerender.js site/index.html site/feed.json
 
-      # The monthly report pages are generated, not committed. The build reads
-      # the Vermont snapshots and AI findings from the seeded feed-audit.json.
       - name: Build monthly reports for static deploy
         if: steps.mode.outputs.full != 'true'
         run: node scripts/build-monthly-reports.js site
 
-      # The site moved from GitHub Pages to Cloudflare Pages on 2026-09-03 so
-      # the repo could go private (GitHub Free only serves Pages from a public
-      # repo). Direct upload from the runner; the custom domain cerulean.news
-      # is attached to the "bluenews" project in the Cloudflare dashboard.
       - name: Verify current source and unchanged live seed before deploy
         env:
           GH_TOKEN: ${{ github.token }}

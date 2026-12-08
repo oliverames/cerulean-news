@@ -30,8 +30,6 @@ function evidence(body, extra = {}) {
     sentiment: "positive", sentimentConfidence: 0.9, sentimentProbabilities: { ...odds }, sentimentRequestHash: sentimentRequestHash(body), ...extra };
 }
 async function run(t, item, cache, options = {}) {
-  // No credential, CLI or injected caller is configured. Catch any unexpected
-  // fetch before it leaves the process, rather than relying on host secrets.
   const network = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected network in hermetic preservation test"); });
   try {
     const result = await applyJevRelevance([item], { env: { JEV_RELEVANCE: "enforce" }, rubric, sentimentRubric, cache, now, ...options });

@@ -1,13 +1,8 @@
-// Tests for the team feedback UI (site/feedback.js): the pure helpers, and the
-// browser wiring against a small fake DOM. site/feedback.js is a classic
-// script, so it runs in this realm and publishes on globalThis.CeruleanFeedback.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { exampleId, exampleUrl } from "../src/jev-examples.js";
-
-// ------------------------------------------------------------- a fake DOM
 
 class Node_ {
   constructor(tag) {
@@ -93,7 +88,6 @@ function loadScript(env) {
   return { api, restore };
 }
 
-// Just enough of a page: the live region, the footer note, and a story list.
 function makePage() {
   const ids = {};
   const status = new Node_("p");
@@ -147,8 +141,6 @@ function harness(fetchImpl) {
   const { api, restore } = loadScript({ window: page.window, document: page.document, fetch: fetchFake });
   return { ...page, api, requests, restore };
 }
-
-// ------------------------------------------------------------ pure helpers
 
 const pure = loadScript({ window: {}, document: {} }).api;
 
@@ -234,8 +226,6 @@ test("only http and https links are ever linked", () => {
   assert.equal(pure.safeHref("data:text/html,x"), "");
   assert.equal(pure.safeHref("nonsense"), "");
 });
-
-// ------------------------------------------------------------ browser wiring
 
 test("a public visitor sees no stories change, and no footer line until the Worker is live", async () => {
   const responses = {
@@ -477,8 +467,6 @@ test("values from the feed reach the page as text, never as markup", async () =>
   }
 });
 
-// ------------------------------------------------------------- admin page
-
 test("the admin page lists votes with the voter and undoes one", async () => {
   const a = "a".repeat(64);
   const b = "b".repeat(64);
@@ -544,8 +532,6 @@ test("the admin page explains a missing sign-in, a non-admin, and a missing serv
   }
 });
 
-// ------------------------------------------------------------ page markup
-
 const read = (name) => fs.readFileSync(new URL(`../site/${name}`, import.meta.url), "utf8");
 
 test("every reader edit sits inside feedback markers, and the page stays light and gated", () => {
@@ -558,7 +544,6 @@ test("every reader edit sits inside feedback markers, and the page stays light a
     assert.ok(depth === 0 || depth === 1, "markers do not nest");
   }
   assert.equal(depth, 0);
-  // Outside the markers there is no trace of the feature.
   const outside = html
     .replace(/<!-- feature: feedback[\s\S]*?<!-- \/feature: feedback -->/g, "")
     .replace(/\/\/ feature: feedback[\s\S]*?\/\/ \/feature: feedback/g, "");
@@ -582,8 +567,6 @@ test("the admin page carries the gate, stays out of search and the sitemap, and 
   assert.ok(!/feedback-admin/.test(read("sitemap.xml")), "not in the sitemap");
   assert.ok(!/feedback-admin/.test(read("robots.txt")), "robots.txt does not advertise it");
 });
-
-// --------------------------------------------------------- excluded stories
 
 const REVIEW_NOW = Date.parse("2026-10-08T12:00:00Z");
 const excluded = (name, overrides = {}) => ({

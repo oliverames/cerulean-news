@@ -21,8 +21,6 @@ import {
 const NOW = new Date("2026-09-28T16:00:00Z");
 let counter = 0;
 
-// A feed item as buildJsonSummary publishes it: ISO date strings, and brand
-// coverage flagged sentimentEligible.
 function item(pubDate, extra = {}) {
   counter += 1;
   return {
@@ -48,16 +46,14 @@ function vermont(pubDate, extra = {}) {
   });
 }
 
-// ---- the coverage set and net sentiment, as site/trends.html defines them ----
-
 test("volume counts the coverage set, including unscored items, and skips the rest", () => {
   const items = [
     item("2026-09-05T15:00:00Z", { sentiment: "positive" }),
-    item("2026-09-06T15:00:00Z", { sentiment: undefined }), // eligible, not yet scored
-    item("2026-09-07T15:00:00Z", { sentimentEligible: undefined, sentiment: undefined }), // not brand press
-    item(undefined, { sentiment: "positive" }), // no date
+    item("2026-09-06T15:00:00Z", { sentiment: undefined }),
+    item("2026-09-07T15:00:00Z", { sentimentEligible: undefined, sentiment: undefined }),
+    item(undefined, { sentiment: "positive" }),
     item("not a date", { sentiment: "positive" }),
-    item("2026-08-05T15:00:00Z", { sentiment: "positive" }), // other month
+    item("2026-08-05T15:00:00Z", { sentiment: "positive" }),
   ];
   const { brand } = buildMonthlyReport(items, { month: "2026-09", now: NOW });
   assert.equal(brand.volume, 2);
@@ -81,7 +77,6 @@ test("net sentiment is the mean of the five labels mapped to +2 through -2", () 
   ];
   const items = labels.map((sentiment) => item("2026-09-10T15:00:00Z", { sentiment }));
   const { brand } = buildMonthlyReport(items, { month: "2026-09", now: NOW });
-  // (2 + 2 + 1 + 0 - 1 - 2) / 6
   assert.ok(Math.abs(brand.net - 2 / 6) < 1e-9);
   assert.equal(brand.scored, 6);
   assert.equal(brand.favorable, 3);
@@ -114,7 +109,7 @@ test("net sentiment ignores unscored items and is null with none scored", () => 
 test("the mean sentimentScore covers only items that carry one, and says how many", () => {
   const items = [
     item("2026-09-10T15:00:00Z", { sentiment: "positive", sentimentScore: 90 }),
-    item("2026-09-11T15:00:00Z", { sentiment: "neutral", sentimentScore: 0 }), // zero is a score
+    item("2026-09-11T15:00:00Z", { sentiment: "neutral", sentimentScore: 0 }),
     item("2026-09-12T15:00:00Z", { sentiment: "neutral" }),
     item("2026-09-13T15:00:00Z", { sentiment: "negative" }),
   ];
@@ -128,14 +123,11 @@ test("the mean sentimentScore covers only items that carry one, and says how man
   assert.equal(bare.brand.meanScore.count, 0);
 });
 
-// ---- outlets, stories, themes, Vermont ----
-
 test("top outlets are the five with the most brand coverage, ties broken by name", () => {
   const counts = { Alpha: 3, Bravo: 3, Charlie: 2, Delta: 2, Echo: 1, Foxtrot: 1, Golf: 1 };
   const items = Object.entries(counts).flatMap(([outlet, n]) =>
     Array.from({ length: n }, () => item("2026-09-10T15:00:00Z", { outlet })),
   );
-  // An outlet-less item falls back to sourceName, like the trends page.
   items.push(item("2026-09-10T15:00:00Z", { outlet: undefined, sourceName: "Alpha" }));
   const { outlets } = buildMonthlyReport(items, { month: "2026-09", now: NOW });
   assert.deepEqual(
@@ -149,16 +141,15 @@ test("favorable and least favorable stories rank by label, then score, one per s
   const items = [
     item("2026-09-02T15:00:00Z", { title: "Praise A - VTDigger", sentiment: "positive", sentimentScore: 91 }),
     item("2026-09-03T15:00:00Z", { title: "Praise B", sentiment: "positive", sentimentScore: 97 }),
-    // Same event as Praise B, reported by another outlet: listed once.
     item("2026-09-03T18:00:00Z", { title: "Praise B again", outlet: "WCAX", sentiment: "positive", sentimentScore: 95, storyGroupId: "g1" }),
     item("2026-09-03T15:30:00Z", { title: "Praise B", sentiment: "positive", sentimentScore: 97, storyGroupId: "g1" }),
     item("2026-09-04T15:00:00Z", { title: "Lean positive", sentiment: "neutral to positive", sentimentScore: 99 }),
-    item("2026-09-05T15:00:00Z", { title: "Praise C", sentiment: "positive" }), // no score: label anchor 100
+    item("2026-09-05T15:00:00Z", { title: "Praise C", sentiment: "positive" }),
     item("2026-09-06T15:00:00Z", { title: "Praise D", sentiment: "positive", sentimentScore: 60 }),
     item("2026-09-07T15:00:00Z", { title: "Just neutral", sentiment: "neutral" }),
     item("2026-09-08T15:00:00Z", { title: "Bad A", sentiment: "negative", sentimentScore: 5 }),
     item("2026-09-09T15:00:00Z", { title: "Bad B", sentiment: "negative", sentimentScore: 12 }),
-    item("2026-09-10T15:00:00Z", { title: "Bad B", sentiment: "negative", sentimentScore: 12, outlet: "WCAX" }), // same notice, other outlet
+    item("2026-09-10T15:00:00Z", { title: "Bad B", sentiment: "negative", sentimentScore: 12, outlet: "WCAX" }),
     item("2026-09-11T15:00:00Z", { title: "Lean negative", sentiment: "neutral to negative", sentimentScore: 1 }),
     item("2026-09-12T15:00:00Z", { title: "Bad C", sentiment: "negative" }),
   ];
@@ -205,7 +196,6 @@ test("themes rank matched terms, skip brand labels, and count a story once per t
     { term: "Medicaid", count: 2 },
   ]);
   assert.ok(!themes.some((theme) => BRAND_THEME_LABELS.has(theme.term)));
-  // The rest tie at one, so the alphabet decides.
   assert.deepEqual(themes.slice(2).map((t) => t.term), ["Dental care", "Premiums & rate review", "Primary care"]);
 });
 
@@ -222,9 +212,9 @@ test("Vermont health care volume counts the Vermont section only, with the prior
     vermont("2026-09-02T15:00:00Z"),
     vermont("2026-09-03T15:00:00Z", { storyGroupId: "g9" }),
     vermont("2026-09-03T16:00:00Z", { storyGroupId: "g9" }),
-    vermont("2026-09-04T15:00:00Z", { relevant: false }), // rejected in the audit
+    vermont("2026-09-04T15:00:00Z", { relevant: false }),
     vermont("2026-09-05T15:00:00Z", { section: "National Healthcare News" }),
-    item("2026-09-06T15:00:00Z"), // brand section, not Vermont
+    item("2026-09-06T15:00:00Z"),
     vermont("2026-08-20T15:00:00Z"),
     vermont("2026-08-21T15:00:00Z"),
     vermont("2026-08-22T15:00:00Z"),
@@ -238,25 +228,20 @@ test("Vermont health care volume counts the Vermont section only, with the prior
   assert.equal(v.changePct, 0);
 });
 
-// ---- month boundaries in America/New_York -----------------------------------
-
 test("months break at midnight Eastern, in summer and in winter", () => {
-  // June 30, 23:59:59 EDT is still June. July 1, 00:00:00 EDT is July.
   assert.equal(easternMonthKey(new Date("2026-07-01T03:59:59Z")), "2026-06");
   assert.equal(easternMonthKey(new Date("2026-07-01T04:00:00Z")), "2026-07");
-  // Dec 31, 23:59:59 EST is still December. Jan 1, 00:00:00 EST is January.
   assert.equal(easternMonthKey(new Date("2026-01-01T04:59:59Z")), "2025-12");
   assert.equal(easternMonthKey(new Date("2026-01-01T05:00:00Z")), "2026-01");
 
   const items = [
-    item("2026-07-01T03:59:59Z", { sentiment: "positive" }), // June 30 evening in Vermont
-    item("2026-07-01T04:00:00Z", { sentiment: "negative" }), // July 1 midnight in Vermont
-    item("2026-06-01T03:59:59Z", { sentiment: "positive" }), // May 31 evening
-    item("2026-06-01T04:00:00Z", { sentiment: "positive" }), // June 1 midnight
+    item("2026-07-01T03:59:59Z", { sentiment: "positive" }),
+    item("2026-07-01T04:00:00Z", { sentiment: "negative" }),
+    item("2026-06-01T03:59:59Z", { sentiment: "positive" }),
+    item("2026-06-01T04:00:00Z", { sentiment: "positive" }),
     vermont("2026-07-01T03:59:59Z"),
     vermont("2026-07-01T04:00:00Z"),
   ];
-  // Mid-July, so June and July are both whole inside the archive window.
   const inJuly = new Date("2026-07-15T12:00:00Z");
   const june = buildMonthlyReport(items, { month: "2026-06", now: inJuly });
   const july = buildMonthlyReport(items, { month: "2026-07", now: inJuly });
@@ -274,8 +259,6 @@ test("story dates are shown on the Eastern calendar", () => {
   const june = buildMonthlyReport(items, { month: "2026-06", now: NOW });
   assert.equal(june.favorable[0].date, "2026-06-30");
 });
-
-// ---- the prior month ---------------------------------------------------------
 
 test("the prior-month delta is a count and a percent, and handles an empty prior month", () => {
   const items = [
@@ -323,7 +306,6 @@ test("the current month is marked to date and compared with the whole prior mont
   assert.equal(done.toDate, false);
   assert.equal(done.asOf, null);
 
-  // 10 pm on Sept 30 in Vermont is already October 1 in UTC. It is still September.
   const lateSept = new Date("2026-10-01T02:00:00Z");
   assert.equal(buildMonthlyReport(items, { month: "2026-09", now: lateSept }).toDate, true);
   assert.equal(buildMonthlyReport(items, { month: "2026-10", now: lateSept }).toDate, false);
@@ -334,8 +316,6 @@ test("an invalid month is rejected", () => {
     assert.throws(() => buildMonthlyReport([], { month, now: NOW }), TypeError);
   }
 });
-
-// ---- the summary paragraph ---------------------------------------------------
 
 test("the summary paragraph states the numbers in plain language", () => {
   const items = [
@@ -349,13 +329,11 @@ test("the summary paragraph states the numbers in plain language", () => {
   ];
   const { summary } = buildMonthlyReport(items, { month: "2026-09", now: new Date("2026-10-08T12:00:00Z") });
   assert.match(summary, /^In September 2026, 5 stories named Blue Cross and Blue Shield of Vermont, up 4 \(400%\) from 1 in August\./);
-  // (2 + 2 + 2 - 2) / 4 = +1.00, over 4 scored stories, 1 awaiting.
   assert.match(summary, /Net sentiment was \+1\.00 on a scale from -2 to \+2, leaning favorable/);
   assert.match(summary, /Of 4 scored stories, 3 were favorable and 1 adverse, with 1 still awaiting a score\./);
   assert.match(summary, /WCAX carried the most coverage, with 3 stories\./);
   assert.match(summary, /The most frequent themes were Medicaid and Hospitals\./);
   assert.match(summary, /Vermont health care coverage ran to 1 story, up 1 from 0 in August\.$/);
-  // Templated prose keeps to the house style.
   assert.doesNotMatch(summary, /[;—]/);
 });
 
@@ -378,8 +356,6 @@ test("building a report never mutates its input and is repeatable", () => {
   assert.equal(JSON.stringify(items), before);
   assert.deepEqual(a, b);
 });
-
-// ---- the email ---------------------------------------------------------------
 
 const HOSTILE = [
   item("2026-09-10T15:00:00Z", {
@@ -428,10 +404,8 @@ test("the email is email-safe: tables and inline styles, no scripts or active co
 
   assert.equal($("script, style, link, iframe, object, embed, form, input, img, video, svg").length, 0);
   assert.ok($("table").length > 5);
-  // Layout is tables with inline styles only.
   assert.equal($("div.page, [class]").length, 0);
   assert.ok($("td[style]").length > 5);
-  // No handler attributes, and no unsafe URL schemes anywhere.
   $("*").each((_, node) => {
     for (const name of Object.keys(node.attribs || {})) {
       assert.ok(!name.startsWith("on"), `attribute ${name} on <${node.name}>`);
@@ -441,16 +415,13 @@ test("the email is email-safe: tables and inline styles, no scripts or active co
   $("a[href]").each((_, node) => {
     assert.match($(node).attr("href"), /^https?:\/\//);
   });
-  // The hostile markup arrives as inert text.
   assert.ok($("body").text().includes('<script>alert("x")</script>'));
   assert.ok($("body").text().includes("Evil & Co"));
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, /<img/i);
-  // The attribute-breaking URL stayed inside its href.
   const quoted = $("a").filter((_, node) => $(node).text().startsWith("Quote")).attr("href");
   assert.ok(quoted.includes("onmouseover"));
   assert.equal($("a[onmouseover]").length, 0);
-  // Unsafe URLs are dropped rather than linked.
   assert.doesNotMatch(text, /javascript:|data:text/i);
   assert.equal(subject.includes("\n"), false);
 });
@@ -462,8 +433,6 @@ test("safeHref passes only http and https URLs", () => {
     assert.equal(safeHref(value), "");
   }
 });
-
-// ---- the pages ---------------------------------------------------------------
 
 test("months run from the first report month through the current month", () => {
   assert.deepEqual(monthsBetween("2026-11", "2027-02"), ["2026-11", "2026-12", "2027-01", "2027-02"]);
@@ -496,7 +465,6 @@ test("a page is built for each month from 2026-01, and the current one is marked
   );
   assert.equal(index("ul.index-list li:first-child .tag").text(), "to date");
 
-  // A new month adds a page without dropping the old ones.
   const october = buildMonthlyReportPages(items, { now: new Date("2026-10-03T16:00:00Z") });
   assert.equal(Object.keys(october).length, 12);
   assert.equal(JSON.parse(october["latest-email.json"]).month, "2026-09");
@@ -518,17 +486,14 @@ test("a report page matches the reader's look and prints cleanly", () => {
   assert.equal($(".tag").text(), "to date");
   assert.match(html, /max-width: 560px/);
   assert.match(html, /Helvetica, Arial, sans-serif/);
-  // The site is light only, like the reader.
   assert.doesNotMatch(html, /prefers-color-scheme/);
   assert.match(html, /<strong>Not affiliated\.<\/strong>/);
   assert.match(html, /@page \{[^}]*margin/);
   assert.match(html, /@media print/);
   assert.match(html, /\.topbar \{ display: none; \}/);
   assert.match(html, /print-color-adjust: exact/);
-  // The only external script is the shared password gate.
   assert.deepEqual($("script[src]").map((_, el) => $(el).attr("src")).get(), ["../gate.js"]);
   assert.match($('meta[name="robots"]').attr("content"), /noindex/);
-  // The page carries every section a leader looks for.
   const headings = $("h2").map((_, h) => $(h).text()).get();
   assert.deepEqual(headings, [
     "Sentiment mix",
@@ -551,7 +516,7 @@ test("page text from the feed is escaped and unsafe links are not linked", () =>
     assert.ok(!/^(?:javascript|data):/i.test(href), href);
   });
   assert.doesNotMatch(html, /href="javascript:/i);
-  assert.equal($("[onclick], [onerror], [onmouseover]").length, 1); // only the print button
+  assert.equal($("[onclick], [onerror], [onmouseover]").length, 1);
   assert.equal($("button[onclick]").length, 1);
   const index = renderReportsIndex([report]);
   assert.doesNotMatch(index, /<script>alert/);
@@ -579,7 +544,6 @@ test("writeMonthlyReports writes the pages and never throws", async () => {
   const originalError = console.error;
   console.error = () => {};
   try {
-    // A malformed clock is a reporting problem, not a feed failure.
     const failed = await writeMonthlyReports(items, { outputDir: path.join(dir, "x"), now: {} });
     assert.equal(failed.written, 0);
   } finally {
@@ -631,7 +595,6 @@ test("latest-email.json carries the last complete month for the mail Worker", ()
   assert.equal(email.month, "2026-08");
   assert.match(email.subject, /August 2026/);
   assert.ok(email.html.length > 0 && email.text.length > 0);
-  // The Worker appends the disclaimer and unsubscribe links itself.
   assert.doesNotMatch(email.html, /Not affiliated/);
   assert.doesNotMatch(email.text, /Not affiliated/);
   assert.doesNotMatch(email.html, /unsubscribe/i);

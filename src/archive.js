@@ -1,12 +1,10 @@
-// Durable archive: load the previous run's audit JSON, merge current items
-// with archived ones, and dedupe resolved links and titles.
 import { readText } from "./fsx.js";
 import { normalizeJevCache, normalizeJevBaseline } from "./jev-relevance.js";
 import { normalizeJevExampleState } from "./jev-freeze.js";
 import { normalizeJevStoryKeys } from "./jev-cache-keys.js";
 import { normalizeBrandAlertState } from "./brand-alerts.js";
 import { normalizeMonthlyReportState } from "./monthly-report-state.js";
-import { normalizeFeedbackState } from "./feedback.js"; // feature: team-feedback
+import { normalizeFeedbackState } from "./feedback.js";
 import {
   cleanStorySnippet,
   cleanText,
@@ -52,9 +50,6 @@ function normalizeHeaderState(value) {
     if (!etag && !lastModified && !checkedAt) {
       continue;
     }
-    // freshUntil defers the next fetch and preferLastModified remembers that
-    // this origin ignores its own ETag; both only pay off across runs, so
-    // they have to survive the audit-JSON round trip.
     const freshUntil = normalizeString(headers.freshUntil);
     normalized[url] = {
       etag,
@@ -133,12 +128,11 @@ export function normalizeCrawlState(value = {}) {
     sourceState: normalizeSourceState(value.sourceState),
     articleCache: normalizeArticleCache(value.articleCache),
     jevCache: normalizeJevCache(value.jevCache),
-    // Reference text frozen on first sight, and the last run's story keys (#21).
     jevExamples: normalizeJevExampleState(value.jevExamples),
     jevStories: normalizeJevStoryKeys(value.jevStories),
     brandAlerts: normalizeBrandAlertState(value.brandAlerts),
     monthlyReports: normalizeMonthlyReportState(value.monthlyReports),
-    feedback: normalizeFeedbackState(value.feedback), // feature: team-feedback
+    feedback: normalizeFeedbackState(value.feedback),
   };
 }
 
@@ -155,10 +149,6 @@ export async function loadPreviousState(...jsonOutputPaths) {
     try {
       const raw = await readText(jsonOutputPath);
       const parsed = JSON.parse(raw);
-      // A syntactically valid file is not necessarily a usable archive. If
-      // the preferred audit path was truncated to an object with no items
-      // array, accepting it here would suppress the valid public-feed
-      // fallback and silently rebuild history from scratch.
       if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) {
         continue;
       }
@@ -200,12 +190,8 @@ export async function loadPreviousState(...jsonOutputPaths) {
                 archiveGeneratedAt,
               )
             : null);
-        // `relevant` stays undefined (not false) when absent so items
-        // summarized before the relevance gate existed get re-judged once.
         const relevant =
           typeof item.relevant === "boolean" ? item.relevant : undefined;
-        // Absent stays undefined so brand coverage scored before sentiment
-        // existed gets one scoring pass, rather than being re-scored hourly.
         const sentiment = item.sentiment || undefined;
         const sentimentReason = sentiment
           ? item.sentimentReason || ""
@@ -294,8 +280,6 @@ export async function loadPreviousState(...jsonOutputPaths) {
   };
 }
 
-// Stories stay in the archive even after they fall out of their source
-// feeds, so the page can look back in time. Bounded to keep the JSON sane.
 export const ARCHIVE_MAX_AGE_DAYS = parsePositiveInteger(
   process.env.ARCHIVE_MAX_AGE_DAYS,
   92,
@@ -322,20 +306,12 @@ function isBrandCategoryItem(item) {
   return itemCategory(item) === CATEGORY_BRAND;
 }
 
-// MVP Health Care and UVM Health stories are kept as long as brand stories so
-// share of voice can chart them back to January 2026. Every other rule in the
-// merge filter still applies to them.
-// A body-only mention does not extend retention (src/body-labels.js).
 function isLongRetentionItem(item) {
   return canonicalizeMatchedTerms(withoutBodyOnly(item)).some((label) =>
     INDEFINITE_RETENTION_LABELS.includes(label),
   );
 }
 
-// Curated backfill entries are retained on the same footing as brand items,
-// whatever terms they happen to match. The three-month window exists to stop
-// generic Vermont health news accumulating; a hand-logged clip is the opposite
-// of that, and most of the tracker predates the window anyway.
 function isCuratedItem(item) {
   return item.fromMediaTracker === true;
 }
@@ -357,16 +333,6 @@ function hasCurrentMatchingEvidence(item) {
   return findMentionTerms(evidence, [...MENTION_TERMS, ...TOPIC_TERMS]).length > 0;
 }
 
-// Post-enrichment dedupe. Link-level dupes happen when the same article is
-// archived under its resolved URL but rediscovered under a raw Google News
-// URL; title+domain dupes happen when two Google News search feeds surface
-// the same syndicated copy. The same headline from *different* outlets is
-// kept on purpose — the comms team tracks coverage spread.
-// Google News titles arrive as "Headline - Outlet", so their final suffix is
-// stripped before comparison. Direct-publisher titles use the same punctuation
-// for real subtitles, so those suffixes are stripped only when they name the
-// item's outlet. Numeric suffixes remain intact because they usually identify
-// a dated briefs or calendar edition.
 function normalizeOutletLabel(value) {
   return cleanText(value || "")
     .toLowerCase()
@@ -497,9 +463,6 @@ function mergeEquivalentStoryItems(
       merged[field] = fallback[field];
     }
   }
-  // Keep the score with the copy that supplied the label, so a merge cannot
-  // pair one article's score with another copy's label. Jev reapplies the
-  // score from its cache on the next pass.
   const scoreSource = [primary, fallback].find((candidate) =>
     candidate?.sentiment && candidate.sentiment === merged.sentiment && Number.isFinite(candidate.sentimentScore));
   if (scoreSource) merged.sentimentScore = scoreSource.sentimentScore;
@@ -523,8 +486,6 @@ function mergeEquivalentStoryItems(
     merged.matchedTerms = matchedTerms;
     merged.category = itemCategory({ ...merged, matchedTerms });
   }
-  // Recomputed from both copies so a merge cannot leave a label marked
-  // body-only when the other copy names it in feed text, or the reverse.
   delete merged.bodyOnlyTerms;
   Object.assign(merged, bodyOnlyField(mergeBodyOnly(primary, fallback)));
   const primaryPubDate = parseDate(primary?.pubDate);
@@ -650,10 +611,6 @@ function selectCanonicalLinkWinners(items) {
       (merged, fallback) => mergeEquivalentStoryItems(merged, fallback),
       winner,
     );
-    // canonicalLinkQuality already penalizes tracking parameters, so a tidier
-    // URL only wins when the two items are otherwise peers. Keep the winning
-    // item's own link rather than substituting the cleanest URL in the group,
-    // which would discard the URL a hand-logged clip actually recorded.
     const canonical = { ...merged, link: winner.link || winner.guid };
     const canonicalGuid = winner.guid || merged.guid;
     if (canonicalGuid) {
@@ -755,8 +712,6 @@ export function dedupeResolvedItems(items) {
       }
       const existingIsAggregator = existingDomain === "news.google.com";
 
-      // A hand-logged clip carries the outlet and URL the team recorded, so
-      // it wins a title collision against a copy the crawler happened to find.
       if (item.fromMediaTracker && !existingItem.fromMediaTracker) {
         result[existingIndex] = mergeEquivalentStoryItems(item, existingItem);
         seenLinks.add(link);
@@ -822,7 +777,6 @@ export function mergeWithArchive(currentItems, archivedItems, now = new Date()) 
     const key = canonicalStoryLink(item.link || item.guid || "");
     byLink.set(key, mergeSameLink(byLink.get(key), item));
   }
-  // Current items win: they carry fresh enrichment.
   for (const item of selectCanonicalLinkWinners(currentItems)) {
     const key = canonicalStoryLink(item.link || item.guid || "");
     byLink.set(key, mergeSameLink(byLink.get(key), item));

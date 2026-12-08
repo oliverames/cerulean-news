@@ -1,22 +1,8 @@
-// Monthly leadership report: a one-page summary of brand press coverage built
-// from the published feed items, an email rendering of it, and the static
-// pages under site/reports/. Everything here is deterministic. The summary
-// paragraph is a template over the numbers, with no model calls.
-//
-// The numbers reuse the definitions on site/trends.html: the coverage set is
-// the items the generator marked sentimentEligible (with a publication date),
-// volume counts every item in it, and net sentiment is the mean of the five
-// labels mapped to +2 through -2 over the scored subset. The one deliberate
-// difference is the calendar. Trends buckets by UTC month, and this report
-// buckets by America/New_York, because leadership reads the calendar month as
-// Vermont lived it.
 import { escapeXml } from "./utils.js";
 import { writeText } from "./fsx.js";
 import { ARCHIVE_MAX_AGE_DAYS } from "./archive.js";
 
 export const REPORT_TIME_ZONE = "America/New_York";
-// The first month that gets a page. Blue Cross VT coverage is complete from
-// January 1, 2026 (backfilled, and brand stories are kept indefinitely).
 export const FIRST_REPORT_MONTH = "2026-01";
 const DEFAULT_SITE_URL = "https://cerulean.news";
 const OUTLET_LIMIT = 5;
@@ -24,8 +10,6 @@ const THEME_LIMIT = 5;
 const STORY_LIMIT = 3;
 const VERMONT_SECTION = "Vermont Healthcare News";
 
-// Worst-to-best order is reversed so the mix reads positive first, as on the
-// trends page. Scores are the same +2 through -2 mapping.
 export const SENTIMENT_SCALE = [
   { key: "positive", label: "Positive", score: 2, anchor: 100 },
   { key: "neutral to positive", label: "Neutral to positive", score: 1, anchor: 75 },
@@ -35,9 +19,6 @@ export const SENTIMENT_SCALE = [
 ];
 const SCALE_BY_KEY = new Map(SENTIMENT_SCALE.map((step) => [step.key, step]));
 
-// Labels that say only that a story is about the brand, which every story in
-// the coverage set already is. Mirrors BRAND_LABELS in site/trends.html, and a
-// test fails if the two drift apart.
 export const BRAND_THEME_LABELS = new Set([
   "BCBSVT",
   "BCBS of Vermont",
@@ -68,7 +49,6 @@ function easternParts(date) {
   return { year: parts.year, month: parts.month, day: parts.day };
 }
 
-// "YYYY-MM" of an instant on the Eastern calendar.
 export function easternMonthKey(date) {
   const { year, month } = easternParts(date);
   return `${year}-${month}`;
@@ -92,7 +72,6 @@ function shiftMonth(month, delta) {
   return `${nextYear}-${String((index % 12) + 1).padStart(2, "0")}`;
 }
 
-// Every month from `from` through `to`, inclusive.
 export function monthsBetween(from, to) {
   const months = [];
   for (let month = from; month <= to; month = shiftMonth(month, 1)) {
@@ -149,7 +128,6 @@ function mean(values) {
     : null;
 }
 
-// The scored subset of a coverage set, as trends.html defines it.
 function scoredOf(coverage) {
   return coverage.filter((item) => SCALE_BY_KEY.has(item.sentiment));
 }
@@ -158,7 +136,6 @@ function netOf(scored) {
   return mean(scored.map((item) => SCALE_BY_KEY.get(item.sentiment).score));
 }
 
-// Story title without the trailing " - Outlet" that Google News appends.
 function cleanTitle(item) {
   const title = String(item.title || "").trim();
   const outlet = outletOf(item);
@@ -166,7 +143,6 @@ function cleanTitle(item) {
   return title.endsWith(suffix) ? title.slice(0, -suffix.length).trim() : title;
 }
 
-// Newest first is the tie-break, so a rerun never reshuffles equal stories.
 function storyOrder(direction) {
   return (a, b) =>
     direction * (b.rank - a.rank) ||
@@ -174,8 +150,6 @@ function storyOrder(direction) {
     a.title.localeCompare(b.title);
 }
 
-// Picks the strongest stories on one side of neutral. Several outlets often
-// report one event, so each story group appears once, led by its best copy.
 function pickStories(scored, side) {
   const candidates = scored
     .map((item) => {
@@ -184,8 +158,6 @@ function pickStories(scored, side) {
       return {
         item,
         step,
-        // Label first, then Jev's 0-100 reading where present, else the
-        // label's own point on that scale.
         rank: step.score * 1000 + (hasScore ? item.sentimentScore : step.anchor),
         date: publishedAt(item),
         title: cleanTitle(item),
@@ -197,8 +169,6 @@ function pickStories(scored, side) {
   const seen = new Set();
   const stories = [];
   for (const entry of candidates) {
-    // A story group is one event. The title check also folds together the
-    // same notice run by two outlets that no group links.
     const groupKey = entry.item.storyGroupId || entry.item.id || entry.item.url || entry.title;
     const titleKey = `title:${entry.title.toLowerCase()}`;
     if (seen.has(groupKey) || seen.has(titleKey)) {
@@ -241,7 +211,6 @@ function topOutlets(coverage) {
 function topThemes(coverage) {
   const counts = new Map();
   for (const item of coverage) {
-    // A story counts once per theme, however the matcher listed it.
     for (const term of new Set(item.matchedTerms || item.tags || [])) {
       if (!BRAND_THEME_LABELS.has(term)) {
         counts.set(term, (counts.get(term) || 0) + 1);
@@ -254,24 +223,17 @@ function topThemes(coverage) {
     .map(([term, count]) => ({ term, count }));
 }
 
-// The first instant of an Eastern calendar month. Midnight Eastern is 04:00 UTC
-// in summer and 05:00 UTC in winter, so one of the two hours is the start.
 function easternMonthStart(month) {
   const [year, number] = month.split("-").map(Number);
   const start = Date.UTC(year, number - 1, 1, 4);
   return new Date(easternMonthKey(new Date(start)) === month ? start : start + 60 * 60 * 1000);
 }
 
-// True while every story published in the month is still inside the archive
-// window. Stories outside Blue Cross VT coverage leave the archive after
-// `retentionDays`, so only such a month gives a Vermont total that is whole.
 export function monthFullyRetained(month, now, retentionDays = ARCHIVE_MAX_AGE_DAYS) {
   const cutoff = now.valueOf() - retentionDays * 24 * 60 * 60 * 1000;
   return easternMonthStart(month).valueOf() >= cutoff;
 }
 
-// The trends page's coverage set for one month. Older feeds predate
-// sentimentEligible, so it falls back to "has a score" as trends.html does.
 export function coverageForMonth(items, month) {
   return (Array.isArray(items) ? items : []).filter(
     (item) =>
@@ -291,14 +253,11 @@ export function vermontCounts(items, month) {
   );
   return {
     volume: inMonth.length,
-    // Outlets that report one event share a storyGroupId.
     distinctStories: new Set(inMonth.map((item) => item.storyGroupId || item.id || item.url))
       .size,
   };
 }
 
-// One month's Vermont total: counted live while the month is fully in the
-// archive, else the snapshot recorded then, else marked incomplete.
 function vermontMonth(items, month, { now, retentionDays, totals }) {
   if (monthFullyRetained(month, now, retentionDays)) {
     return { complete: true, ...vermontCounts(items, month) };
@@ -346,7 +305,6 @@ function volumeClause(report, subject) {
   return `${change > 0 ? "up" : "down"} ${Math.abs(change)}${pct} from ${priorVolume} in ${prior}`;
 }
 
-// Plain-language paragraph over the report's own numbers.
 function summaryText(report) {
   const { brand, vermont } = report;
   const period = report.toDate
@@ -413,9 +371,6 @@ function summaryText(report) {
   return sentences.join(" ");
 }
 
-// Builds the report for one Eastern calendar month from published feed items.
-// `state` is the monthlyReports crawl state: Vermont snapshots for months that
-// have left the archive window, and the cached AI findings.
 export function buildMonthlyReport(
   items,
   { month, now = new Date(), state = null, retentionDays = ARCHIVE_MAX_AGE_DAYS } = {},
@@ -473,15 +428,12 @@ export function buildMonthlyReport(
         count: counts.get(step.key) || 0,
         share: scored.length > 0 ? (counts.get(step.key) || 0) / scored.length : 0,
       })),
-      // Jev's 0-100 reading, present on some scored stories only.
       meanScore: { mean: meanScore, count: scores.length, of: scored.length },
     },
     outlets: topOutlets(current),
     favorable: pickStories(scored, "favorable"),
     unfavorable: pickStories(scored, "unfavorable"),
     themes: topThemes(current),
-    // volume is null when the month has left the archive with no snapshot,
-    // and the change is null whenever either month is incomplete.
     vermont: {
       complete: vermontNow.complete,
       priorComplete: vermontPrior.complete,
@@ -492,7 +444,6 @@ export function buildMonthlyReport(
       distinctStories: vermontNow.distinctStories,
     },
     retentionDays,
-    // AI-written lines from the cache, shown after the deterministic summary.
     findings: cachedFindings
       ? { lines: cachedFindings.lines, asOf: toDate ? cachedFindings.asOf || null : null }
       : null,
@@ -501,10 +452,6 @@ export function buildMonthlyReport(
   return report;
 }
 
-// ---- shared display helpers -------------------------------------------------
-
-// Only http(s) links are rendered as links. Story URLs come from feeds we do
-// not control, and a javascript: or data: URL must never reach an href.
 export function safeHref(value) {
   try {
     const url = new URL(String(value || ""));
@@ -530,8 +477,6 @@ function changeText(subject, report) {
   return `${subject.change > 0 ? "Up" : "Down"} ${Math.abs(subject.change)}${pct} from ${prior}`;
 }
 
-// The Vermont comparison line, which says so when a month's total is missing
-// instead of computing a change from it.
 function vermontChangeText(vermont, report) {
   if (!vermont.complete) {
     return vermontUnavailableText(report.retentionDays);
@@ -542,7 +487,6 @@ function vermontChangeText(vermont, report) {
   return changeText(vermont, report);
 }
 
-// "What stood out": AI-written lines, always labeled, empty when none exist.
 function findingsLabel(report) {
   const asOf = report.findings?.asOf;
   return asOf ? `AI-generated, as of ${longDayLabel(asOf)}` : "AI-generated";
@@ -563,8 +507,6 @@ function storyMeta(story) {
   const label = SCALE_BY_KEY.get(story.sentiment)?.label || story.sentiment;
   return `${story.outlet}, ${shortDayLabel(new Date(`${story.date}T12:00:00Z`))}. ${label}${score}.`;
 }
-
-// ---- email ------------------------------------------------------------------
 
 const EMAIL_FONT = "Helvetica, Arial, sans-serif";
 
@@ -590,7 +532,6 @@ function emailSection(title, body, label = "") {
   return `<tr><td style="padding:18px 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 0 4px;border-bottom:1px solid #cccccc;font:bold 15px/1.3 ${EMAIL_FONT};color:#111111;">${escapeXml(title)}${tag}</td></tr>${body}</table></td></tr>`;
 }
 
-// One bullet per line, as email-safe rows. Empty when there are no findings.
 function emailFindings(report) {
   if (!report.findings) {
     return "";
@@ -608,8 +549,6 @@ function emailStat(value, caption) {
   return `<td width="25%" valign="top" style="padding:8px 8px;border:1px solid #e1e1e1;"><div style="font:bold 22px/1.15 ${EMAIL_FONT};color:#111111;">${escapeXml(value)}</div><div style="font:12px/1.3 ${EMAIL_FONT};color:#555555;padding-top:2px;">${escapeXml(caption)}</div></td>`;
 }
 
-// Email-safe rendering: tables and inline styles only, no scripts, no
-// stylesheet, no remote images. Every value from the feed is escaped.
 export function renderMonthlyReportEmail(report, { siteUrl = DEFAULT_SITE_URL } = {}) {
   const { brand, vermont } = report;
   const reportUrl = `${String(siteUrl).replace(/\/+$/, "")}/reports/${report.month}`;
@@ -718,7 +657,6 @@ function textStoryLines(story) {
   return [`  ${story.title}`, `    ${storyMeta(story)}`, ...(href ? [`    ${href}`] : [])];
 }
 
-// The diverging ramp from trends.html, so a colour always follows the label.
 const MIX_COLORS = {
   positive: "#0d4c9e",
   "neutral to positive": "#4a90d9",
@@ -726,8 +664,6 @@ const MIX_COLORS = {
   "neutral to negative": "#e8883a",
   negative: "#b02a1f",
 };
-
-// ---- pages ------------------------------------------------------------------
 
 const PAGE_STYLE = `
       :root {
@@ -903,7 +839,6 @@ const REPORT_NOTES = `        <dl class="site-notes">
           <dd><a href="./">All monthly reports</a>, or <a href="../">back to the reader</a>. Use the browser's print dialog and choose Save as PDF for a copy.</dd>
         </dl>`;
 
-// One month's page, styled like the reader. Print CSS keeps it to a page or two.
 export function renderMonthlyReportPage(report) {
   const { brand, vermont } = report;
   const tag = report.toDate ? '<span class="tag">to date</span>' : "";
@@ -924,7 +859,6 @@ export function renderMonthlyReportPage(report) {
     !vermont.complete || vermont.distinctStories === vermont.volume
       ? ""
       : ` That is ${vermont.distinctStories} distinct stories once repeated reports of one event are grouped.`;
-  // Without a whole month there is no count to state and no change to compute.
   const vermontParagraph = !vermont.complete
     ? vermontUnavailableText(report.retentionDays)
     : `${vermont.volume} ${vermont.volume === 1 ? "story" : "stories"} in the Vermont section${
@@ -1013,7 +947,6 @@ ${findings}
   });
 }
 
-// The list of monthly reports, newest first.
 export function renderReportsIndex(reports) {
   const rows = [...reports]
     .sort((a, b) => b.month.localeCompare(a.month))
@@ -1048,8 +981,6 @@ export function renderReportsIndex(reports) {
   });
 }
 
-// Every page for the months from the first report month through the current
-// one, as { "2026-06.html": html, ..., "index.html": html }.
 export function buildMonthlyReportPages(
   items,
   { now = new Date(), firstMonth = FIRST_REPORT_MONTH, state = null } = {},
@@ -1065,8 +996,6 @@ export function buildMonthlyReportPages(
     pages[`${report.month}.html`] = renderMonthlyReportPage(report);
   }
   pages["index.html"] = renderReportsIndex(reports);
-  // The mail Worker sends the last complete month on the 1st (contract in
-  // mail/README.md), so the email is for the month before the current one.
   const lastComplete = reports.length > 1 ? reports[reports.length - 2] : null;
   if (lastComplete) {
     const email = renderMonthlyReportEmail(lastComplete);
@@ -1075,8 +1004,6 @@ export function buildMonthlyReportPages(
   return pages;
 }
 
-// Writes site/reports/ beside the feed. A reporting problem must never fail
-// the feed run, so errors are logged and reported in the return value.
 export async function writeMonthlyReports(items, { outputDir, now = new Date(), state = null } = {}) {
   try {
     const pages = buildMonthlyReportPages(items, { now, state });

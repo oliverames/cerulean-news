@@ -1,16 +1,3 @@
-// What the monthly report keeps between runs, and the AI "What stood out"
-// lines. Both live in crawlState.monthlyReports (see monthly-report-state.js)
-// and are refreshed here before the audit file is written.
-//
-// Vermont totals: while a whole month is still inside the archive window, its
-// Vermont count is recorded. After that the archive drops those stories, so the
-// snapshot is the only true total.
-//
-// Findings: two to four bullet lines written by Gemini from one month's report
-// data only. The template summary and every number stay deterministic. A
-// month's lines are cached by a hash of their input, so a complete month is
-// generated once, and the current month at most once a day. Without a key, or
-// on any failure, nothing is added and the run carries on.
 import { createHash } from "node:crypto";
 import { geminiGenerate } from "./summaries.js";
 import { cleanText } from "./utils.js";
@@ -26,7 +13,6 @@ import {
 } from "./monthly-report.js";
 import { ARCHIVE_MAX_AGE_DAYS } from "./archive.js";
 
-// Bump when the prompt or input shape changes, so cached lines regenerate.
 export const FINDINGS_PROMPT_VERSION = 1;
 const MAX_CALLS_PER_RUN = 3;
 const CURRENT_MONTH_REFRESH_MS = 24 * 60 * 60 * 1000;
@@ -39,12 +25,6 @@ const MAX_LINES = 4;
 const MAX_LINE_CHARS = 300;
 const MAX_TOTAL_CHARS = 1000;
 
-// ---- Vermont snapshots --------------------------------------------------------
-
-// Records the Vermont count for every report month that is still whole in the
-// archive, refreshing the earlier value. Months that have aged out keep the
-// last snapshot untouched. An empty item list is skipped, so an outage that
-// produced no items cannot overwrite a good total with zero.
 export function recordVermontTotals(state, items, { now, retentionDays = ARCHIVE_MAX_AGE_DAYS }) {
   if (!Array.isArray(items) || items.length === 0) {
     return 0;
@@ -59,8 +39,6 @@ export function recordVermontTotals(state, items, { now, retentionDays = ARCHIVE
   return recorded;
 }
 
-// ---- findings: input, prompt, validation ---------------------------------------
-
 function clip(value, limit) {
   const text = cleanText(String(value || ""));
   return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}...` : text;
@@ -70,8 +48,6 @@ function roundedNet(value) {
   return value === null || value === undefined ? null : Math.round(value * 100) / 100;
 }
 
-// Everything the model may use, and nothing else: the computed numbers, the
-// outlet and theme lists, and the headline and one-line summary of each story.
 export function buildFindingsInput(items, report) {
   const { brand, vermont } = report;
   const seen = new Set();
@@ -155,9 +131,6 @@ function numbersIn(text) {
   );
 }
 
-// Returns the validated lines, or null. The reply must be JSON with two to
-// four short plain-text strings, and every number in it must appear in the
-// input, which is a hard check behind the prompt's rule.
 export function parseFindings(text, input) {
   let lines;
   try {
@@ -175,8 +148,6 @@ export function parseFindings(text, input) {
       return null;
     }
     const value = line.replace(/\s+/g, " ").trim();
-    // Plain text only: markup, markdown, and link syntax mean the model
-    // ignored the rules, so the reply is discarded, not repaired.
     if (!value || value.length > MAX_LINE_CHARS || /[<>`*#]|\]\(|https?:\/\//i.test(value)) {
       return null;
     }
@@ -188,10 +159,6 @@ export function parseFindings(text, input) {
   return cleaned.join("").length <= MAX_TOTAL_CHARS ? cleaned : null;
 }
 
-// ---- refreshing the crawl state ------------------------------------------------
-
-// Which months to write for, in priority order. The last complete month goes
-// first because the monthly email carries it, then the current month.
 function findingsOrder(months) {
   const current = months[months.length - 1];
   const lastComplete = months.length > 1 ? months[months.length - 2] : null;
@@ -208,16 +175,12 @@ function needsFindings(state, month, hash, { now, isCurrent }) {
   if (failure?.hash === hash && now - Date.parse(failure.at) < FAILURE_RETRY_MS) {
     return false;
   }
-  // The current month's data changes every run, so it is rewritten at most
-  // once a day. A complete month rewrites only when its data changed.
   if (cached && isCurrent && now - Date.parse(cached.generatedAt) < CURRENT_MONTH_REFRESH_MS) {
     return false;
   }
   return true;
 }
 
-// Updates crawlState.monthlyReports in place: Vermont snapshots, then findings
-// for months that need them. Never throws, so the feed run cannot fail here.
 export async function refreshMonthlyReportState(
   items,
   crawlState,
@@ -275,8 +238,6 @@ export async function refreshMonthlyReportState(
         delete state.findingFailures[month];
         result.findingsWritten += 1;
       } catch (error) {
-        // A request that failed after its retries usually means a quota or
-        // outage, so the rest of the run would fail the same way.
         state.findingFailures[month] = { hash, at: now.toISOString() };
         console.warn(`Monthly findings for ${month} skipped: ${error.message}`);
         break;

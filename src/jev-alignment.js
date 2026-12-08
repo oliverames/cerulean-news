@@ -1,4 +1,3 @@
-// Supported request-level adaptation, not customer-specific model weights.
 import { readFile } from "node:fs/promises";
 import { chooseReferenceExamples, exampleId, referenceExampleView } from "./jev-examples.js";
 import { INCLUSION_PRIORITIES, INCLUSION_RULES } from "./summaries.js";
@@ -31,8 +30,6 @@ export function addEditorialAlignment(request, item, { examples = [], strategy =
   const sentimentRows = useReferences ? chooseReferenceExamples(item, examples, { task: "sentiment", limit: sentimentExamples, storyGroupById: references.storyGroupById }) : [];
   const includeRefs = includeRows.map((row) => referenceExampleView(row, "inclusion"));
   const sentimentRefs = sentimentRows.map((row) => referenceExampleView(row, "sentiment"));
-  // Optional out-parameter for the cache key: the rows behind each list that
-  // actually enters the request. It never becomes part of the request.
   if (trace) Object.assign(trace, { inclusion: includeRows, sentiment: [] });
   const old = result.questions.include.instructions;
   result.questions.include.instructions = {
@@ -42,10 +39,6 @@ export function addEditorialAlignment(request, item, { examples = [], strategy =
   };
   if (strategy.startsWith("atomic")) {
     Object.assign(result.questions, structuredClone(SCOPE_QUESTIONS));
-    // The decision uses these scope answers, not the include answer, so the
-    // regional and national scopes carry the shared editorial policy. Without
-    // it, rule changes made for Gemini and the include question never reached
-    // the decision (#15).
     for (const name of ["scope_regional", "scope_policy"]) {
       result.questions[name].instructions = { question: result.questions[name].instructions,
         priorities: INCLUSION_PRIORITIES, rules: INCLUSION_RULES };
@@ -82,13 +75,9 @@ export function alignedInclusionAnswer(answers, request) {
   const names = ["scope_brand", "scope_regional", "scope_policy"];
   const values = names.map((name) => answers?.[name]);
   if (values.some((answer) => answer?.type !== "noul" || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1)) return null;
-  // OR is the editorial rule. Maximum is a decision signal, not a calibrated
-  // joint probability; thresholds must be validated on the complete rule.
   return { type: "noul", noul: Math.max(...values.map((answer) => answer.noul)) };
 }
 
-// Activation is explicit in the publishing workflow. The file contains only
-// policy settings and hashes; all paired article content stays in the seed.
 export async function loadAlignmentProfile(filename) {
   const profile = JSON.parse(await readFile(filename, "utf8"));
   const hash = /^[a-f0-9]{64}$/;
@@ -108,12 +97,6 @@ export async function loadAlignmentProfile(filename) {
 
 export const HUMAN_REJECTION_REASON = "Excluded by editorial review.";
 
-// A human exclusion decides the article itself, the way a tracker clip's
-// inclusion does. It cannot come through Jev: an article never sees its own
-// label among its references, so Jev would judge it afresh. Runs after
-// Gemini and before Jev on every pass, and marks the article so Jev skips
-// it. Tracker clips keep their inclusion. A missing or invalid profile
-// leaves every decision unchanged.
 export async function applyHumanRejections(items, { env = process.env, alignment } = {}) {
   let profile = alignment;
   if (!profile && env.JEV_ALIGNMENT_PROFILE) {

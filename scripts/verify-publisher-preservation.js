@@ -1,5 +1,3 @@
-// Exercise the actual generation pipeline on temporary copies, without source
-// collection, provider credentials or any outbound fetch. Never deploy its data.
 import { mkdtemp, readFile, writeFile, copyFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";

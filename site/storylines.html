@@ -428,14 +428,6 @@
     </div>
 
     <script>
-      // ==========================================================
-      // STORYLINE TIMELINES
-      // Reads storylines.json, which the generator writes beside
-      // feed.json: per-storyline weekly counts, brand sentiment, and
-      // the dated story list, all from one run so they always agree.
-      // ==========================================================
-
-      // Same scale, colours, and order as the trends page: positive on top.
       const SCALE = [
         { key: "positive", label: "Positive", score: 2, color: "var(--s-pos)" },
         { key: "neutral to positive", label: "Neutral to positive", score: 1, color: "var(--s-npos)" },
@@ -445,7 +437,6 @@
       ];
       const SCALE_BY_KEY = new Map(SCALE.map((s) => [s.key, s]));
       const SVG_NS = "http://www.w3.org/2000/svg";
-      // Stories shown before the rest fold into "show more".
       const VISIBLE_STORIES = 10;
       const VOLUME_HEIGHT = 56;
       const MARKS_HEIGHT = 30;
@@ -456,7 +447,6 @@
       const datelineEl = document.getElementById("dateline");
 
       let data = null;
-      // Charts redraw on resize, so each remembers where to draw and what.
       let drawers = [];
 
       function svgEl(tag, attrs = {}, title) {
@@ -483,8 +473,6 @@
         return `${count} ${count === 1 ? one : many}`;
       }
 
-      // Week keys are plain dates. Building the Date from parts keeps a
-      // local-time viewer from sliding a Monday back to Sunday.
       function dayOf(key) {
         const [year, month, day] = String(key).split("-").map(Number);
         return new Date(year, month - 1, day);
@@ -530,8 +518,6 @@
         legendEl.hidden = false;
       }
 
-      // Slot width for one week. Bars keep a hairline gap once they are wide
-      // enough to spare one, and never fall under one pixel.
       function layout(width, weekCount) {
         const slot = width / Math.max(1, weekCount);
         const gap = slot >= 4 ? 1 : 0;
@@ -566,8 +552,6 @@
         host.replaceChildren(svg);
       }
 
-      // One stacked bar per week that has scored stories: the share at each
-      // point on the scale, positive on top, as on the trends page's mix chart.
       function drawMarks(host, weeks, width) {
         const { slot, barWidth } = layout(width, weeks.length);
         const svg = svgEl("svg", {
@@ -605,7 +589,6 @@
         host.replaceChildren(svg);
       }
 
-      // Average on the trends page's +2 to -2 scale.
       function netScore(weeks) {
         let scored = 0;
         let sum = 0;

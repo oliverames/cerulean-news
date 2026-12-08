@@ -1,6 +1,3 @@
-// Brand-mention alerts: tell the team when new press coverage names Blue Cross
-// VT, and flag the unfavorable stories. Delivery reuses the failure-alert
-// webhook helpers, and the "already alerted" set rides in the audit crawl state.
 import { createHash } from "node:crypto";
 import { cleanText } from "./utils.js";
 import { shouldScoreSentiment } from "./summaries.js";
@@ -8,12 +5,8 @@ import { itemOutletName } from "./relevance.js";
 import { configuredWebhookTargets, postWebhookBatches } from "./alerts.js";
 import { writeText } from "./fsx.js";
 
-// The stored set is bounded so the audit JSON cannot grow without limit.
 export const BRAND_ALERT_MAX_KEYS = 2000;
-// One message per run lists at most this many stories, then a "+N more" line.
 export const BRAND_ALERT_MAX_ITEMS = 10;
-// Discord rejects content over 2,000 characters. Slack takes far more, but a
-// long alert stops being read, so it gets a tighter cap than its hard limit.
 const DISCORD_MAX_CHARACTERS = 1900;
 const SLACK_MAX_CHARACTERS = 3500;
 const PRIORITY_SENTIMENTS = new Set(["negative", "neutral to negative"]);
@@ -24,8 +17,6 @@ export function brandAlertsEnabled(env = process.env) {
   return String(env.BRAND_ALERTS || "").trim().toLowerCase() === "on";
 }
 
-// Keys are short hashes of the feed id, which keeps 2,000 of them small in the
-// audit JSON. The same id the published feed uses, so a story keeps one key.
 export function brandAlertKey(item) {
   const id = item?.guid || item?.link || item?.url || "";
   return id
@@ -37,7 +28,6 @@ function boundKeys(keys) {
   const unique = new Map();
   for (const key of Array.isArray(keys) ? keys : []) {
     if (typeof key === "string" && key) {
-      // Re-inserting moves a repeated key to the end, so the newest survive.
       unique.delete(key);
       unique.set(key, true);
     }
@@ -45,10 +35,6 @@ function boundKeys(keys) {
   return [...unique.keys()].slice(-BRAND_ALERT_MAX_KEYS);
 }
 
-// `seeded` is false until a run has recorded the items that already existed.
-// `undelivered` holds, per webhook endpoint (by hashed id, never the URL), the
-// keys whose alert that endpoint has not accepted yet, so a failed endpoint
-// retries on the next run without repeating one that already got the alert.
 export function normalizeBrandAlertState(value) {
   const undelivered = {};
   if (value?.undelivered && typeof value.undelivered === "object") {
@@ -71,12 +57,6 @@ export function normalizeBrandAlertState(value) {
   return state;
 }
 
-// Email subscribers get alerts through the mail Worker, which reads
-// site/alerts.json (contract in mail/README.md). A batch stays published until
-// a newer one replaces it, so a run with nothing new never hides a batch the
-// Worker has not fetched yet. The Worker checks every 30 minutes, so a batch
-// younger than EMAIL_BATCH_MERGE_MINUTES is folded into the next one rather
-// than replaced before the Worker could see it.
 export const EMAIL_ALERT_MAX_AGE_HOURS = 12;
 const EMAIL_BATCH_MERGE_MINUTES = 35;
 
@@ -100,8 +80,6 @@ function normalizeEmailAlertBatch(value) {
   return { id, generatedAt, keys, count: keys.length, subject, html, text };
 }
 
-// Writes site/alerts.json. Like the other generated files it is best-effort:
-// a problem is logged and never fails a run whose feed is already written.
 export async function writeEmailAlerts(state, { now = new Date(), outputPath }) {
   try {
     const document = emailAlertsDocument(state?.emailBatch, { now });
@@ -113,8 +91,6 @@ export async function writeEmailAlerts(state, { now = new Date(), outputPath }) 
   }
 }
 
-// The next published batch: fresh stories (plus a very recent batch's stories)
-// in a new batch, or the previous batch unchanged when nothing is new.
 export function nextEmailAlertBatch(previous, freshKeys, candidates, { now = new Date() } = {}) {
   const prior = normalizeEmailAlertBatch(previous);
   if (freshKeys.length === 0) {
@@ -141,8 +117,6 @@ export function nextEmailAlertBatch(previous, freshKeys, candidates, { now = new
   };
 }
 
-// The alerts.json body. A batch older than the Worker's limit is published as
-// an empty batch, which the Worker skips quietly.
 export function emailAlertsDocument(batch, { now = new Date() } = {}) {
   const current = normalizeEmailAlertBatch(batch);
   const ageHours = current ? (now.getTime() - Date.parse(current.generatedAt)) / 3600000 : Infinity;
@@ -164,7 +138,6 @@ export function isPriorityBrandAlert(item) {
   );
 }
 
-// Priority stories lead. Order within each group is left as given.
 function orderBrandAlertItems(items) {
   const priority = [];
   const rest = [];
@@ -187,7 +160,6 @@ function truncate(text, max) {
   return text.length > max ? `${text.slice(0, max - 3).trimEnd()}...` : text;
 }
 
-// Accepts crawler items and published feed items alike.
 function describeItem(item) {
   const label = cleanText(item.sentiment || "");
   const score =
@@ -229,8 +201,6 @@ function formatChatLine(view, format, { titleMax, summaryMax, withLink }) {
   return `${marker}${headline}\n  ${meta}${summary}`;
 }
 
-// One message, priority stories first, shrunk to fit the endpoint's limit by
-// shortening summaries and then listing fewer stories behind the "+N more" line.
 export function buildBrandAlertMessage(
   items,
   { format = "slack", maxCharacters, maxItems = BRAND_ALERT_MAX_ITEMS } = {},
@@ -264,8 +234,6 @@ export function buildBrandAlertMessage(
       }
     }
   }
-  // A single very long link can still overflow. Drop it rather than send a
-  // truncated, broken one.
   return truncate(build(1, { titleMax: 80, summaryMax: 0, withLink: false }), limit);
 }
 
@@ -292,11 +260,6 @@ function formatEmailDate(now) {
   });
 }
 
-// Email-safe rendering for the mail Worker: nested tables and inline styles
-// only, no scripts, styles blocks, or remote images. The Worker appends the
-// unsubscribe links and the affiliation disclaimer, so this adds neither.
-// Every value is scraped text, so all of it is escaped and links must be
-// http(s).
 export function renderBrandAlertEmail(items, { now = new Date() } = {}) {
   const views = orderBrandAlertItems(items).map(describeItem);
   const shown = views.slice(0, BRAND_ALERT_MAX_ITEMS);
@@ -383,11 +346,6 @@ export function renderBrandAlertEmail(items, { now = new Date() } = {}) {
   return { subject, html, text };
 }
 
-// Runs after Jev, so sentiment is final. The first run with no stored state
-// records every current item and sends nothing, so deploying never floods the
-// channel with the archive. With BRAND_ALERTS off, new items are still
-// recorded but nothing is sent, so switching it on later starts from now.
-// Returns a summary for the log and never throws: an alert must not fail a run.
 export async function sendBrandAlerts(
   items,
   crawlState,
@@ -398,7 +356,6 @@ export async function sendBrandAlerts(
     const eligible = items.filter(shouldScoreSentiment);
 
     if (!state.seeded) {
-      // Eligible items go last so the bound keeps them over older topic items.
       const eligibleSet = new Set(eligible);
       const ordered = [
         ...items.filter((item) => !eligibleSet.has(item)),
@@ -411,7 +368,6 @@ export async function sendBrandAlerts(
       return { seeded: true, fresh: 0, sent: 0 };
     }
 
-    // Only judged-relevant coverage alerts; an unjudged item waits a run.
     const candidates = new Map();
     for (const item of eligible) {
       const key = brandAlertKey(item);
@@ -421,8 +377,6 @@ export async function sendBrandAlerts(
     }
     const known = new Set(state.keys);
     const freshKeys = [...candidates.keys()].filter((key) => !known.has(key));
-    // Email is independent of BRAND_ALERTS, which only governs the webhooks;
-    // the mail Worker sends only to people who chose the alerts list.
     const emailBatch = nextEmailAlertBatch(state.emailBatch, freshKeys, candidates, { now });
     if (emailBatch) {
       state.emailBatch = emailBatch;

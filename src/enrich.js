@@ -1,5 +1,3 @@
-// Article-page enrichment: resolve Google News links, scan article text for
-// brand mentions, and attach matched terms, snippets, and categories.
 import { GoogleDecoder } from "google-news-url-decoder";
 import {
   cleanStorySnippet,
@@ -42,17 +40,6 @@ import {
 const googleDecoder = new GoogleDecoder();
 
 const CONCURRENCY = parsePositiveInteger(process.env.RSS_CONCURRENCY, 6);
-// Wall-clock ceiling on article fetching within one run. Zero, the default,
-// means no ceiling, which is what the CLI and the old Actions job want.
-//
-// A Cloudflare scheduled invocation is killed at 15 minutes, and a cold
-// article cache makes the run far longer than a warm one: the per-domain
-// politeness delay is a second, so a few hundred uncached articles on one
-// domain is a few hundred seconds by itself. Without a ceiling the first run
-// after an outage would be cut off mid-flight, write nothing, and leave the
-// next run just as cold. Deferring article fetches instead lets the run finish
-// and publish; the items it skipped carry no cache entry, so a later run picks
-// them up and the archive converges over a few passes.
 function enrichBudgetMs() {
   return parsePositiveInteger(process.env.RSS_ENRICH_BUDGET_MS, 0);
 }
@@ -62,9 +49,6 @@ const NEGATIVE_CACHE_TTL_MS =
   60 *
   60 *
   1000;
-// A no-match verdict reached because the article fetch itself failed (429,
-// timeout, block) is unreliable evidence — expire it after a day so the
-// article gets re-checked, instead of suppressing matches for two weeks.
 const ERROR_ENTRY_TTL_MS = 24 * 60 * 60 * 1000;
 
 function scanArticlePages() {
@@ -119,9 +103,6 @@ function findArticleCacheEntry(articleCache, keys, predicate = () => true) {
     const checkedAtValue = Number.isFinite(checkedAt)
       ? checkedAt
       : Number.NEGATIVE_INFINITY;
-    // Keep the first key on a timestamp tie. writeArticleCache stores the same
-    // object under both aliases, while old or malformed entries can lack a
-    // checkedAt value and still need deterministic selection.
     if (!newestEntry || checkedAtValue > newestCheckedAt) {
       newestEntry = entry;
       newestCheckedAt = checkedAtValue;
@@ -139,11 +120,6 @@ function findFreshArticleCacheEntry(articleCache, keys, now) {
   );
 }
 
-// Expired entries that carry ETag/Last-Modified validators are kept for one
-// extra TTL window so the revalidation fetch can still send If-None-Match.
-// Validator-less entries have no residual value once expired — dropping them
-// at expiry keeps the audit JSON (the persistence layer, re-downloaded every
-// run) from accumulating weeks of dead negative verdicts.
 function pruneExpiredArticleCache(articleCache, now) {
   const staleCutoff = now.valueOf() - NEGATIVE_CACHE_TTL_MS;
   for (const [url, entry] of Object.entries(articleCache)) {
@@ -352,11 +328,6 @@ function mergeComments(...commentLists) {
   return merged;
 }
 
-// The cache-independent half of the backfill filter. Split out so a caller
-// that keeps the article cache outside the process (the Worker, which holds it
-// in KV) can learn exactly which keys this run needs before fetching any of
-// them. selectPreviewBackfillItems applies the remaining cached-error check on
-// top, so the two can never drift apart.
 export function previewBackfillCandidates(archivedItems, currentItems) {
   const currentLinks = new Set(
     currentItems.map((item) => item.link).filter(Boolean),
@@ -425,8 +396,6 @@ export function selectPreviewBackfillItems(
 
   return previewBackfillCandidates(archivedItems, currentItems)
     .filter((item) => {
-      // A fresh cached error means the last preview fetch failed recently;
-      // retrying it this run would just burn the request again.
       const cached = articleCache[item.link];
       const cacheExpiresAt = parseDate(cached?.expiresAt);
       const hasFreshCachedError = Boolean(cached?.articleError) &&
@@ -450,11 +419,6 @@ export function selectPreviewBackfillItems(
     }));
 }
 
-// Brand articles whose stored snippet never names the brand. Snippets used to
-// center on the earliest mention or topic term, so a rate-review story's
-// excerpt could open on the Green Mountain Care Board and stop before the
-// Blue Cross VT sentence. Cached snippets are reused forever, so those
-// excerpts only change when the page is fetched again.
 export function brandExcerptRebuildCandidates(items, limit = 150) {
   const boundedLimit = Number.isFinite(Number(limit)) && Number(limit) > 0
     ? Math.floor(Number(limit))
@@ -477,12 +441,6 @@ export function brandExcerptRebuildCandidates(items, limit = 150) {
     .slice(0, boundedLimit);
 }
 
-// One-time repair, run from the workflow's manual dispatch. Refetches each
-// candidate (which also backfills MVP Health Care and UVM Health body mentions
-// as annotations) through the same fetcher, throttle, and page-identity check as
-// enrichment, and replaces the snippet only when the rebuilt one names the
-// brand. Items are updated in place; matching article-cache entries get the
-// same snippet so a later run cannot restore the old one.
 export async function rebuildBrandExcerpts(items, options = {}) {
   const fetchArticleText = options.fetchText || fetchText;
   const throttleArticleRequest = options.throttleRequest || throttleRequest;
@@ -510,8 +468,6 @@ export async function rebuildBrandExcerpts(items, options = {}) {
         return;
       }
       const articleText = htmlToArticleText(html, articleUrl);
-      // The same page read also backfills MVP Health Care and UVM Health body
-      // mentions, which the earlier runs never looked for.
       const bodyLabels = reconcileBodyOnly(
         findBodyLabels(articleText),
         withoutBodyOnly(item),
@@ -572,9 +528,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
   const now = options.now || new Date();
   const fetchArticleText = options.fetchText || fetchText;
   const throttleArticleRequest = options.throttleRequest || throttleRequest;
-  // The bundled decoder makes its own calls to news.google.com. Where a relay
-  // is configured those are refused (the Worker), so the decode is delegated
-  // to the relay; without one the library runs in-process as before.
   const decodeGoogleNewsUrl =
     options.decodeGoogleNewsUrl ||
     (shouldProxy("https://news.google.com/rss/articles/x")
@@ -584,8 +537,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
     metrics.enrichment.itemsSeen = items.length;
   }
   pruneExpiredArticleCache(articleCache, now);
-  // Fixed at the start of the phase so every item measures against the same
-  // deadline rather than drifting as the run proceeds.
   const budgetMs = enrichBudgetMs();
   const articleFetchDeadlineMs =
     budgetMs > 0 ? Date.now() + budgetMs : Infinity;
@@ -751,9 +702,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
 
     const scanMode = item.articleScanMode || (item.scanArticle === false ? "feedOnly" : "smart");
     trackScanMode(metrics, scanMode);
-    // Past the budget the fetch is deferred, not recorded: every
-    // writeArticleCache below is guarded by fetchArticle, so a deferred item
-    // leaves no cache entry behind and stays eligible on the next run.
     const withinFetchBudget = Date.now() < articleFetchDeadlineMs;
     const fetchArticle = articleFetchNeeded && withinFetchBudget;
     if (articleFetchNeeded && !withinFetchBudget) {
@@ -878,22 +826,11 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
       bumpMetric(metrics, "articleFetchSkipped");
     }
 
-    // Brand terms scan everything (feed text + full article body) so we
-    // catch stories that never name the insurer in the headline. Topic
-    // terms scan feed title/description only — article bodies mention
-    // "health care" too incidentally for body-matching to stay precise. The
-    // one exception is the MVP Health Care and UVM Health labels, matched in
-    // the body below as annotations only (src/body-labels.js).
     const articleBrandMatches = findMentionTerms(articleText, MENTION_TERMS);
-    // The body is not kept, so quotes are read from it now and the names are
-    // carried in the cache and the archive.
     const bodyQuotes = articleText
       ? detectQuotedSpokespeople(articleText, { at: item.pubDate })
       : inheritedCache?.bodyQuotedSpokespeople || [];
 
-    // Facebook posts (and any source flagged requireBrandMatch) are only
-    // kept when they mention Blue Cross itself — outlets post dozens of
-    // general health stories that would otherwise flood the feed.
     if (
       item.requireBrandMatch &&
       feedBrandMatches.length === 0 &&
@@ -919,8 +856,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
       return null;
     }
 
-    // Inherited body-only labels are set aside here, so a body mention alone
-    // cannot count as a match on a later run.
     const matchedTerms = [
       ...new Set([
         ...(inheritedCache ? withoutBodyOnly(inheritedCache) : []),
@@ -942,11 +877,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
           ? "text"
           : inheritedCache?.matchSource || "text";
     if (finalMatchedTerms.length === 0) {
-      // A media-tracker entry is coverage by editorial judgement, already
-      // vetted by the person who keeps the list. Roughly 40% of the list names
-      // us only in the article body, which the seed cannot see, so dropping on
-      // a failed term match would discard exactly the items the backfill
-      // exists to recover. Provenance stands in for the term match.
       const fallback = fallbackMatchForItem(item);
       if (fallback.matchedTerms.length === 0) {
         if (fetchArticle) {
@@ -972,10 +902,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
       matchSource = fallback.matchSource;
     }
 
-    // MVP Health Care and UVM Health named in the article body annotate an
-    // item that is already kept. This runs after every drop decision above, so
-    // a body-only mention cannot keep, categorize, or file a story, and the
-    // negative-cache writes above never record one.
     const bodyOnlyTerms = reconcileBodyOnly(
       [...(inheritedCache?.bodyOnlyTerms || []), ...findBodyLabels(articleText)],
       finalMatchedTerms,
@@ -985,10 +911,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
       ...bodyOnlyTerms,
     ]);
 
-    // When the body names the brand, center on that passage. Otherwise an
-    // earlier topic term in a multi-story brief pulls the window onto an
-    // unrelated story and the Blue Cross VT sentence never reaches readers
-    // or the Jev excerpt.
     const snippetSource =
       articleBrandMatches.length > 0 ? articleText : item.feedContent;
     const snippetTerms =
@@ -1030,15 +952,6 @@ export async function enrichAndFilterItems(items, cache = new Map(), options = {
       ...item,
       link: resolvedLink,
       matchedTerms: finalMatchedTerms,
-      // Section semantics: "Blue Cross VT" means the story mentions us,
-      // "VT Health Care" means Vermont health news that does not.
-      //
-      // A media-tracker entry is ours by definition, since the list is the
-      // team's own record of coverage; several name us only in the body, which
-      // the seed cannot see. Otherwise a brand term earns the section only when
-      // it actually points at us: a bare "Blue Cross" also matches bcbs.com
-      // association pages ("Transplant Static List") and other Blues plans,
-      // which were inflating the section with stories that never mention us.
       category: itemCategory({
         ...item,
         matchedTerms: finalMatchedTerms,

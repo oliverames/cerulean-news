@@ -1,7 +1,3 @@
-// Renders site/share-card.html to site/share-card.png (1200x630) with headless
-// Chromium. Playwright is not a project dependency; run this where it is
-// installed globally, for example:
-//   NODE_PATH=$(npm root -g) node scripts/render-share-card.mjs
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 

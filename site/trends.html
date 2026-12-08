@@ -795,14 +795,6 @@
     </div>
 
     <script>
-      // ==========================================================
-      // SENTIMENT TRENDS
-      // Reads the published feed.json and charts the sentiment the
-      // generator wrote onto brand press coverage.
-      // ==========================================================
-
-      // Order is the scale, worst to best is reversed here so stacks read
-      // positive-on-top. Colour follows the sentiment, never its rank.
       const SCALE = [
         { key: "positive", label: "Positive", short: "Pos.", score: 2, color: "var(--s-pos)" },
         { key: "neutral to positive", label: "Neutral to positive", short: "Neut. to pos.", score: 1, color: "var(--s-npos)" },
@@ -812,7 +804,6 @@
       ];
       const SCORE_BY_KEY = new Map(SCALE.map((s) => [s.key, s.score]));
       const SVG_NS = "http://www.w3.org/2000/svg";
-      // A gap this long means the monitor was not running, not a quiet month.
       const GAP_MONTHS = 6;
 
       const statusEl = document.getElementById("status");
@@ -823,8 +814,6 @@
       const outletSelect = document.getElementById("outlet-select");
 
       let scoredItems = [];
-      // Everything the generator marked as coverage of us, scored or not.
-      // Volume and themes chart this; sentiment charts the scored subset.
       let coverageItems = [];
       let started = false;
 
@@ -839,8 +828,6 @@
         return node;
       }
 
-      // The generator publishes `outlet`, the publisher recovered from the
-      // link. Older feeds predate that field, so fall back to sourceName.
       function outletOf(item) {
         return item.outlet || item.sourceName || "Unknown";
       }
@@ -873,7 +860,6 @@
         });
       }
 
-      // Fill gaps so a quiet month reads as a gap, not as continuity.
       function monthRange(fromKey, toKey) {
         const keys = [];
         let [year, month] = fromKey.split("-").map(Number);
@@ -943,10 +929,6 @@
           return [];
         }
 
-        // The archive holds a few stray clips from years before the monitor
-        // ran continuously. Charting from the earliest of those buries the
-        // real trend under 80 empty months, so start the axis at the current
-        // run of coverage: after the last gap of six months or more.
         const startKey = currentCoverageStart(keys);
         const trimmed = keys[0] !== startKey;
 
@@ -962,8 +944,6 @@
         buckets.trimmedEarlier = trimmed
           ? keys.filter((key) => key < startKey).length
           : 0;
-        // The table lists every month that carries a clip, including any the
-        // axis trimmed, so nothing counted in the totals goes unlisted.
         buckets.allWithData = keys.map((key) => byMonth.get(key));
         return buckets;
       }
@@ -979,8 +959,6 @@
         const rounded = Math.round(value * 100) / 100;
         return (rounded > 0 ? "+" : "") + rounded.toFixed(2);
       }
-
-      // ---- tooltips -------------------------------------------------------
 
       function makeTip(tipEl, wrap) {
         return {
@@ -1002,12 +980,7 @@
         };
       }
 
-      // Plot width that fills the page column (minus the chart's own padding),
-      // so charts run to the same right margin as the reader. Callers keep
-      // their per-month minimum, so a long range still scrolls sideways.
       function columnPlotWidth(svg, pad) {
-        // The report is still hidden on the first render, so the chart wrap
-        // measures 0 then; fall back to the page column's content width.
         const wrap = svg.closest(".chart-wrap");
         let columnWidth = wrap ? wrap.clientWidth : 0;
         if (!columnWidth) {
@@ -1027,8 +1000,6 @@
       function swatchRow(color, label, value) {
         return `<dt><span class="swatch" style="background:${color}"></span>${label}</dt><dd>${value}</dd>`;
       }
-
-      // ---- charts ---------------------------------------------------------
 
       function renderNetChart(buckets) {
         const svg = document.getElementById("net-chart");
@@ -1107,7 +1078,6 @@
           );
         }
 
-        // Direct-label the first and last points only; never every point.
         const labelled =
           points.length > 1
             ? [points[0], points[points.length - 1]]
@@ -1118,8 +1088,6 @@
             el(
               "text",
               {
-                // Anchor the endpoints inward so neither collides with the
-                // y-axis ticks or the right edge.
                 x: x(p.index) + (isFirst ? 6 : -6),
                 y: y(p.net) - 10,
                 "text-anchor": isFirst ? "start" : "end",
@@ -1158,7 +1126,6 @@
         });
         svg.appendChild(crosshair);
 
-        // Hit targets are wider than the marks.
         buckets.forEach((bucket, index) => {
           const hit = el("rect", {
             x: x(index) - stepWidth / 2,
@@ -1377,7 +1344,6 @@
           const cy = pad.top + index * rowHeight + rowHeight / 2;
           const zero = x(0);
           const end = x(row.net);
-          // Colour by where the value sits on the scale, not by rank.
           const step =
             row.net >= 1.5
               ? SCALE[0]
@@ -1517,7 +1483,6 @@
             y: pad.top + plotHeight - barHeight,
             width: barWidth,
             height: Math.max(1, barHeight),
-            // 4px rounded data-end, anchored to the baseline.
             rx: 4,
             fill: "var(--mag)",
           });
@@ -1582,8 +1547,6 @@
         const tip = makeTip(document.getElementById("topic-tip"), wrap);
         svg.replaceChildren();
 
-        // Brand labels say only that a story is about us, which every story
-        // here already is; the themes are what it is about.
         const BRAND_LABELS = new Set([
           "BCBSVT", "BCBS of Vermont", "BCBS Vermont", "Blue Cross VT",
           "BlueCross Vermont", "Blue Cross and Blue Shield of Vermont",
@@ -1751,8 +1714,6 @@
       function renderTable(buckets) {
         const tbody = document.querySelector("#data-table tbody");
         tbody.replaceChildren();
-        // Empty months are meaningful in the charts, where they keep time
-        // linear, but as table rows they are 80 lines of zeroes.
         const rows = buckets.allWithData || buckets.filter((b) => b.total > 0);
         for (const bucket of rows) {
           const tr = document.createElement("tr");
@@ -1840,8 +1801,6 @@
           const items = Array.isArray(feed.items) ? feed.items : [];
           // feature: share-of-voice
           feedItems = items;
-          // Older feeds predate sentimentEligible; fall back to "has a score"
-          // so the page still works against an archived feed.
           coverageItems = items.filter(
             (item) => (item.sentimentEligible || item.sentiment) && item.pubDate,
           );
@@ -1905,9 +1864,6 @@
       }
 
       // ---- feature: share-of-voice ----------------------------------------
-      // Counting lives in share-of-voice.js, which the test suite loads too.
-      // Only drawing lives here. Colours are the --sov-* tokens, apart from the
-      // sentiment ramp; each follows its organization, never its rank.
       const SOV_COLORS = {
         bcvt: "var(--sov-bcvt)",
         mvp: "var(--sov-mvp)",
@@ -1915,10 +1871,7 @@
       };
       const SOV_SHORT = { bcvt: "BCVT", mvp: "MVP", uvm: "UVM" };
       const sovModule = import("./share-of-voice.js");
-      // A failed import is reported where it is awaited, not as an
-      // unhandled rejection.
       sovModule.catch(() => {});
-      // Every published item, since MVP and UVM coverage is not brand coverage.
       let feedItems = [];
 
       function pctText(share) {
@@ -1987,7 +1940,6 @@
           );
         }
 
-        // Draw the brand last so its line is never buried under the others.
         for (const s of [...series].reverse()) {
           if (months.length > 1) {
             const d = months
@@ -2008,7 +1960,6 @@
           });
         }
 
-        // Label each line's last value by name, nudged apart where they meet.
         const last = months[months.length - 1];
         const ends = series
           .map((s) => ({ s, y: y(last.counts[s.key]) }))
@@ -2133,7 +2084,6 @@
           if (m.total === 0) {
             return;
           }
-          // Blue Cross VT sits on the baseline, so its share reads against it.
           let cursor = pad.top + plotHeight;
           for (const s of series) {
             const count = m.counts[s.key];
@@ -2153,8 +2103,6 @@
               }),
             );
           }
-          // One target per month, wider than the bar, because a 2% segment
-          // is too thin to hover.
           const hit = el("rect", {
             x: pad.left + index * slot,
             y: pad.top,
@@ -2281,7 +2229,6 @@
       }
       // ---- /feature: share-of-voice ---------------------------------------
 
-      // The charts measure the page column, so they wait for the gate.
       window.CeruleanGate ? window.CeruleanGate.whenUnlocked(start) : start();
     </script>
   </body>

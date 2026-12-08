@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Render an already evaluated, frozen sentiment repair. No crawler, model,
-// alerts, mailer, or mutable state refresh is invoked by this publication path.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -51,9 +49,6 @@ function protectedAudit(audit, manifest) {
   return next;
 }
 
-// The manifest is a typed local sidecar; it contains hashes and cache baselines,
-// never the private article/reference payloads. The apply stage independently
-// proves the model results; this stage proves the output's publication scope.
 export function validatePublicationAudit(original, updated, manifest) {
   assert.equal(manifest?.schema, "sentiment-repair-v1", "a frozen repair manifest is required");
   assert.equal(manifest.status, "frozen", "the repair manifest must be frozen");
@@ -104,8 +99,6 @@ export function validatePublicationAudit(original, updated, manifest) {
       if (before) {
         same(without(before, CACHE_FIELDS), without(after, CACHE_FIELDS), "target cache inclusion or metadata changed");
       } else if (target.cacheBaseline) {
-        // Legacy entries may be migrated under a new key. Their saved inclusion
-        // authority is copied exactly from the frozen, normalized baseline.
         same(without(target.cacheBaseline, CACHE_FIELDS), without(after, CACHE_FIELDS), "migrated target cache baseline changed");
       } else {
         same(without(after, CACHE_FIELDS), {
@@ -152,8 +145,6 @@ function copySentiment(destination, item, fields = ITEM_FIELDS) {
   }
 }
 
-// A public feed can contain copies below related/group entries. Match their
-// stable link and verify any supplied source/title before changing each copy.
 export function patchPublicFeed(feed, updatedAudit, targetIds) {
   assert.ok(Array.isArray(feed?.items), "public feed items must be an array");
   const targets = new Map(updatedAudit.items.filter(item => targetIds.has(articleId(item))).map(item => [item.link, item]));
@@ -182,8 +173,6 @@ export function patchPublicFeed(feed, updatedAudit, targetIds) {
   for (const [id, target] of [...targets.values()].map(item => [articleId(item), item])) {
     if (target.relevant !== false) assert.ok(occurrences.has(id), "a visible target is missing from the public feed");
   }
-  // Retain every other field, including timestamps, grouping, related entries,
-  // and root metadata. This independent mask catches accidental wide rewrites.
   function protectedFeed(value) {
     if (Array.isArray(value)) return value.map(protectedFeed);
     if (!value || typeof value !== "object") return value;
@@ -207,8 +196,6 @@ export function patchPublicFeed(feed, updatedAudit, targetIds) {
 }
 
 function runtimeItems(audit) {
-  // Do not run archive normalization: it can change labels, snippets and
-  // membership. The RSS serializer specifically requires Date instances.
   return audit.items.map(item => ({
     ...item,
     pubDate: item.pubDate == null ? null : date(item.pubDate, "article publication date"),
@@ -261,9 +248,6 @@ function frozenWeekSentiments(stories) {
   return weeks;
 }
 
-// Re-run the sentiment rollup over the frozen timeline membership. Source
-// description text is absent from the audit archive, so discovering storylines
-// again can silently drop a member even when no article field has changed.
 export function patchFrozenStorylines(original, updatedAudit, targetIds) {
   assert.ok(Array.isArray(original?.storylines), "invalid original storylines artifact");
   date(original.generatedAt, "storylines");
@@ -341,8 +325,6 @@ export async function publishSentimentRepair({ siteDir, updatedAuditPath, receip
   const afterItems = runtimeItems(updated);
   const generatedAt = date(original.generatedAt, "audit");
   const options = rssOptions(blobs["feed.rss"].toString(), originalFeed, generatedAt);
-  // Prove the current serializer reproduces the original RSS before changing
-  // it. A changed source UI or serializer must fail before any site writes.
   assert.equal(buildRss(beforeItems, options), blobs["feed.rss"].toString(), "original RSS does not round-trip through the frozen serializer");
   const rss = buildRss(afterItems, options);
 
@@ -390,9 +372,6 @@ export async function publishSentimentRepair({ siteDir, updatedAuditPath, receip
     preservedArtifacts: Object.fromEntries(PRESERVED_ARTIFACTS.map(name => [name, sha(blobs[name])])),
     outputHashes: Object.fromEntries([...output].map(([name, body]) => [name, sha(body)])),
   };
-  // Every assertion and render above completes before replacing any output.
-  // Stage the whole publication, then atomically replace individual files. An
-  // I/O failure restores prior files and leaves the workflow unable to deploy.
   const staging = await mkdtemp(path.join(siteDir, ".sentiment-publication-"));
   const replaced = [];
   try {
@@ -439,8 +418,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   publishSentimentRepair(parseArguments(process.argv.slice(2))).then(receipt => {
     console.log(JSON.stringify({ status: receipt.status, changedAuditItemCount: receipt.changedAuditItemCount, changedCacheEntryCount: receipt.changedCacheEntryCount, publicTargetsVerified: receipt.publicTargetsVerified, publicAliasesPatched: receipt.publicAliasesPatched, reportPages: receipt.reportPages }));
   }).catch(error => {
-    // Assertion diffs and JSON parser errors can contain article text. Logs
-    // identify a refused publication without echoing any supplied document.
     const code = error.code === "ERR_ASSERTION" ? "publication_invariant_failed" : error.code === "ENOENT" ? "required_local_artifact_missing" : "local_publication_failed";
     console.error(`Sentiment publication failed: ${code}`);
     process.exitCode = 1;

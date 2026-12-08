@@ -37,7 +37,6 @@ function archiveItem(slug, overrides = {}) {
   };
 }
 
-// Items shaped like the generator's in-memory items, for the pure tests.
 function liveItem(slug, overrides = {}) {
   return {
     ...archiveItem(slug),
@@ -69,7 +68,6 @@ async function withEnv(values, callback) {
   }
 }
 
-// Records every webhook POST. `respond` can fail chosen endpoints.
 async function withWebhookFetch(callback, respond = () => 204) {
   const originalFetch = globalThis.fetch;
   const originalLog = console.log;
@@ -108,8 +106,6 @@ async function auditWorkspace(items) {
   const run = (now = NOW) => generateFeed({ sources: [], now, ...paths });
   const readAudit = async () =>
     JSON.parse(await readFile(paths.auditJsonOutputPath, "utf8"));
-  // Adds coverage to the audit the way a later crawl would, keeping the state
-  // the previous run wrote.
   const addItems = async (...added) => {
     const audit = await readAudit();
     audit.items.push(...added);
@@ -174,7 +170,6 @@ test("no story alerts twice across two runs through the audit", async () => {
           brandAlertKey({ guid: "https://vtdigger.org/2026/09/28/fresh" }),
         ),
       );
-      // Endpoint URLs never reach the audit.
       assert.doesNotMatch(
         JSON.stringify(audit.crawlState.brandAlerts),
         /hooks\.example/,
@@ -240,7 +235,6 @@ test("delivery failures never fail the run and retry only the failed endpoint", 
           [webhookTargetId(DISCORD_URL)],
         );
 
-        // Discord recovers. Only Discord gets the alert on the next run.
         posts.length = 0;
         discordDown = false;
         await workspace.run();
@@ -279,7 +273,6 @@ test("priority stories lead the message and are marked", () => {
     }
     assert.equal(message.match(/PRIORITY/g).length, 3);
     assert.match(message, /3 flagged unfavorable/);
-    // Headline link, outlet, label with score, and summary all present.
     assert.match(message, /VTDigger, negative \(score 20\)\. Summary of negative\./);
   }
   const slack = buildBrandAlertMessage(items, { format: "slack" });
@@ -304,7 +297,6 @@ test("one message lists at most ten stories and counts the rest", () => {
   assert.match(message, /^\+3 more$/m);
   assert.match(message, /13 new stories name Blue Cross VT/);
 
-  // Discord's 2,000-character limit shrinks the list further, never overflows.
   const long = items.map((item, index) => ({
     ...item,
     summary: "A long summary sentence about premiums and coverage. ".repeat(6),
@@ -343,9 +335,7 @@ test("email output escapes scraped text and stays script-free", () => {
   assert.match(html, /<table/);
   assert.match(html, /style="/);
   assert.match(html, /Monday, September 28, 2026/);
-  // The priority story leads even though it was passed second.
   assert.ok(html.indexOf("PRIORITY") < html.indexOf("Fine story"));
-  // The unsafe scheme is dropped, the http link is kept and escaped.
   assert.match(html, /href="https:\/\/vtdigger\.org\/a\?x=%22onmouseover=%22alert\(1\)&amp;y=2"/);
   assert.match(text, /\[PRIORITY: UNFAVORABLE\]/);
   assert.doesNotMatch(text, /javascript:/);
@@ -387,14 +377,11 @@ test("alerts.json publishes new coverage for the mail Worker, even with webhooks
       assert.match(batch.subject, /1 new story/);
       assert.match(batch.html, /Fresh coverage of Blue Cross VT/);
       assert.match(batch.text, /Fresh coverage of Blue Cross VT/);
-      // The Worker appends the disclaimer and the unsubscribe links.
       assert.doesNotMatch(batch.html, /affiliated|unsubscribe/i);
 
-      // A later run with nothing new keeps the batch, so the Worker still sees it.
       await workspace.run(new Date("2026-09-28T19:00:00Z"));
       assert.equal((await workspace.readEmailAlerts()).id, batch.id);
 
-      // Past the Worker's 12-hour limit the file empties.
       await workspace.run(new Date("2026-09-29T05:00:00Z"));
       assert.equal((await workspace.readEmailAlerts()).count, 0);
     }),
@@ -429,7 +416,6 @@ test("the alerts document matches the mail Worker's contract", () => {
   assert.deepEqual(Object.keys(document).sort(), ["count", "generatedAt", "html", "id", "subject", "text"]);
   assert.equal(document.count, 1);
   assert.equal(emailAlertsDocument(null, { now: NOW }).count, 0);
-  // The batch survives the audit round trip.
   const restored = normalizeBrandAlertState({ keys: [], emailBatch: batch });
   assert.equal(restored.emailBatch.id, batch.id);
   assert.equal(normalizeBrandAlertState({ keys: [], emailBatch: { id: "" } }).emailBatch, undefined);

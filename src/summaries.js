@@ -13,17 +13,7 @@ import {
   itemSourceType,
 } from "./relevance.js";
 
-// ---------------------------------------------------------------------------
-// AI summaries (Gemini). Each story is summarized exactly once — results are
-// cached in feed-audit.json, so the request volume stays far below free-tier
-// daily quotas (~1-3 batched requests/day in steady state).
-// ---------------------------------------------------------------------------
-
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim() || "";
-// Fallback chain: start with the current stable Flash-Lite model because it is
-// the lowest-cost/free-tier-friendly option. Active project limits still vary
-// and should be checked in AI Studio. A missing model or exhausted short retry
-// cycle can fall through; a longer explicit server delay defers the batch.
 const GEMINI_MODELS = [
   "gemini-2.5-flash-lite",
   "gemini-2.5-flash",
@@ -41,16 +31,6 @@ const SUMMARY_MAX_REQUESTS_PER_RUN = parsePositiveInteger(
   process.env.SUMMARY_MAX_REQUESTS_PER_RUN,
   10,
 );
-
-// ---------------------------------------------------------------------------
-// Sentiment. The five-point scale and the judging rules below are taken from
-// the communications team's own media tracker (Media Tracker.xlsx), where 155
-// clips are hand-scored. See docs/2026-08-27-media-tracker-coverage.md.
-//
-// Sentiment is only scored for press coverage that mentions BCBSVT. Vermont
-// health care stories that never name us are out of scope, and so are our own
-// BlueCrossVT.org posts and Facebook items.
-// ---------------------------------------------------------------------------
 
 export const SENTIMENT_VALUES = [
   "positive",
@@ -73,9 +53,6 @@ const SENTIMENT_LOOKUP = new Map(
   SENTIMENT_VALUES.map((value) => [value, value]),
 );
 
-// The tracker's own cells carry typos ("Postive", "Neuttral") and append
-// free-text rationale after a dash or parenthesis. Models echo the same
-// shapes, so normalize before trusting a value.
 export function normalizeSentiment(value) {
   if (typeof value !== "string") {
     return "";
@@ -97,8 +74,6 @@ export function normalizeSentiment(value) {
   return "";
 }
 
-// Brand press coverage only: our own posts and social items are not media
-// coverage, and topic-only stories never name us so there is nothing to score.
 export function shouldScoreSentiment(item) {
   return (
     item.relevant !== false &&
@@ -109,18 +84,6 @@ export function shouldScoreSentiment(item) {
     !isSocialVideoItem(item)
   );
 }
-
-// ---------------------------------------------------------------------------
-// Standing context. Measuring agreement against the tracker showed a residual
-// gap that no rubric closes: some scores turn on knowledge of an ongoing
-// storyline that a headline does not carry. The clearest case is the VT Basic
-// plan, where the tracker reads coverage of proposing it as adverse and
-// coverage of withdrawing it as favourable, inverting what the headlines say.
-//
-// data/coverage-context.json is the team's file, not the crawler's. It is read
-// once at startup; a missing or malformed file simply means no storylines,
-// because a broken context note must never stop the run.
-// ---------------------------------------------------------------------------
 
 const COVERAGE_CONTEXT_PATH =
   process.env.COVERAGE_CONTEXT_PATH || "data/coverage-context.json";
@@ -150,9 +113,6 @@ function loadCoverageContext() {
   }
 }
 
-// Node reads the team's file at startup. A Worker has no filesystem, so the
-// read above degrades to "no storylines" there and the Worker calls
-// setCoverageContext() with the same document fetched from its own storage.
 let COVERAGE_CONTEXT = loadCoverageContext();
 
 export function setCoverageContext(doc) {
@@ -173,12 +133,6 @@ export function matchStorylines(item, storylines = COVERAGE_CONTEXT) {
   );
 }
 
-// Worked examples taken verbatim from the tracker, with the scorer's own
-// rationale where she recorded one. These are the calibration anchor: her
-// scored set runs 65% positive, and the divergence measured on 2026-08-27 was
-// that a model working from the rules alone scored ordinary favourable brand
-// presence (sponsorships, awards, being named among payers) as neutral, where
-// she scores it positive. Examples correct that far better than more prose.
 export const TRACKER_EXAMPLES = [
   {
     headline: "2026 Best of Business in Vermont recipients announced",
@@ -276,8 +230,6 @@ export const INCLUSION_RULES = "Geography matters: a Vermont story involving hos
 export function buildSummaryPrompt(batch) {
   const articles = batch
     .map((item, index) => {
-      // Raised from 700 on 2026-08-27: the scorer reads the article, and a
-      // thin excerpt was the main driver of the model hedging to neutral.
       const excerpt = cleanText(item.snippet || "").slice(0, 1200);
       return [
         `ARTICLE ${index + 1}`,
@@ -335,8 +287,6 @@ export function buildSummaryPrompt(batch) {
   ].join("\n");
 }
 
-// Gemini is asked for raw JSON (responseMimeType), but models occasionally
-// wrap it in markdown fences or lead-in prose anyway; salvage the array.
 function extractJsonArrayText(text) {
   const trimmed = String(text ?? "").trim();
   const withoutFences = trimmed
@@ -370,38 +320,22 @@ export function parseSummaryResponse(text, batch) {
     }
     item.summary = cleanText(entry.summary);
     item.reason = cleanText(String(entry.reason || ""));
-    // Only an explicit false excludes; missing/odd values keep the story.
-    // A media-tracker entry is never excluded: a person already decided it was
-    // coverage, and the model sees only the headline and a topic note, so its
-    // veto is worse-informed than the judgement it would be overriding.
     item.relevant = item.fromMediaTracker ? true : entry.relevant !== false;
-    // Deterministic exclusions are authoritative. Reapply them after the
-    // model verdict so SUMMARY_REJUDGE_ALL cannot restore a job board,
-    // publisher placeholder, or another rule-based rejection.
     Object.assign(item, applyDeterministicRelevance(item));
-    // Sentiment is brand press coverage only. Scoring is gated locally rather
-    // than trusting the model to honour the per-article "MENTIONS BCBSVT"
-    // flag, so a stray score on a topic-only story is dropped here.
     if (shouldScoreSentiment(item)) {
       const sentiment = normalizeSentiment(entry.sentiment);
       if (sentiment) {
         item.sentiment = sentiment;
         item.sentimentReason = cleanText(String(entry.sentimentReason || ""));
-        // Jev's 0-100 score belongs to Jev's label; Jev re-applies both after.
         delete item.sentimentScore;
       }
-      // Stamped even when the model returns no score, so a re-score counts
-      // this item as done instead of retrying it every run.
       item.sentimentRubric = SENTIMENT_RUBRIC_VERSION;
     } else if (item.sentiment) {
-      // An item can lose brand status when its terms are recanonicalized;
-      // clear the stale score rather than leaving it on a topic story.
       delete item.sentiment;
       delete item.sentimentReason;
       delete item.sentimentRubric;
       delete item.sentimentScore;
     }
-    // Log the pairing so a model id slip is visible in Actions logs.
     console.log(
       `  summary -> [${entry.id}] ${String(item.title).slice(0, 60)}${item.sentiment ? ` [${item.sentiment}]` : ""}${item.relevant ? "" : " (marked NOT relevant)"}`,
     );
@@ -543,9 +477,6 @@ export async function geminiGenerate(prompt, options = {}) {
       } catch (error) {
         lastError = error;
         if (!isTransientGeminiError(error)) {
-          // A missing model can fall through to the next configured model.
-          // Other client errors describe the request or credentials and will
-          // repeat unchanged across the model list.
           if (error.status === 404) {
             break;
           }
@@ -558,9 +489,6 @@ export async function geminiGenerate(prompt, options = {}) {
         }
         const delayMs = geminiRetryDelayMs(error, attempt, settings);
         if (delayMs > settings.retryMaxDelayMs) {
-          // Do not retry before an explicit server delay. The next scheduled
-          // feed run can resume the unfinished batch without holding this run
-          // open for an unbounded sleep.
           throw error;
         }
         console.warn(
@@ -574,13 +502,8 @@ export async function geminiGenerate(prompt, options = {}) {
   throw lastError || new Error("All Gemini models failed");
 }
 
-// Names the sentiment instructions in the summary prompt. Bump it whenever
-// they change; a re-score then revisits only items scored under an older
-// version, so capped runs sweep forward instead of redoing the same batch.
 export const SENTIMENT_RUBRIC_VERSION = "2026-09-24";
 
-// Which items need a Gemini pass. Brand coverage summarized before sentiment
-// existed carries a summary but no score, so it needs one more pass.
 export function selectPendingSummaryItems(items, options = {}) {
   const { rejudgeAll = false, rescoreSentiment = false } = options;
   const needsSentiment = (item) =>
@@ -597,13 +520,6 @@ export function selectPendingSummaryItems(items, options = {}) {
   );
 }
 
-// Items arrive newest first. Taking the head is right for a normal run, where
-// the unscored items are the new ones. It is wrong for a re-score: the same
-// newest N would be redone every run and older items would never be reached,
-// which is how a set of June clips sat on stale scores through three
-// re-scores. Re-scoring works oldest-first, and each re-scored item carries
-// the current SENTIMENT_RUBRIC_VERSION and leaves the pending set, so
-// repeated runs sweep the archive instead of spinning on its tail.
 export function orderItemsForRun(pending, rescoreSentiment = false) {
   return rescoreSentiment ? [...pending].reverse() : pending;
 }
@@ -614,15 +530,7 @@ export async function summarizeItems(items) {
     return;
   }
 
-  // Items need a Gemini pass when unsummarized OR not yet relevance-judged
-  // (items summarized before the relevance gate existed). Setting
-  // SUMMARY_REJUDGE_ALL=true re-runs every item once — use after changing
-  // the relevance rubric in the prompt.
   const rejudgeAll = process.env.SUMMARY_REJUDGE_ALL === "true";
-  // Brand press coverage summarized before sentiment existed carries a summary
-  // but no score, so it needs one more pass. SUMMARY_RESCORE_SENTIMENT=true
-  // re-scores every brand item not yet on SENTIMENT_RUBRIC_VERSION, for use
-  // after changing the rubric above (bump the version with it).
   const rescoreSentiment = process.env.SUMMARY_RESCORE_SENTIMENT === "true";
   const pending = selectPendingSummaryItems(items, {
     rejudgeAll,
@@ -651,8 +559,6 @@ export async function summarizeItems(items) {
       const applied = parseSummaryResponse(text, batch);
       console.log(`Summarized ${applied}/${batch.length} items in batch.`);
     } catch (error) {
-      // Likely a quota error. Unsummarized items keep summary === "" and
-      // are retried automatically on the next scheduled run.
       console.warn(`Summary batch failed, will retry next run: ${error.message}`);
       break;
     }

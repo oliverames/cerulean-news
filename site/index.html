@@ -914,7 +914,6 @@
 
       let allItems = [];
       // feature: spokesperson-quotes
-      // "Quotes: Name (title)" for the meta line, from the feed's own titles.
       let spokespersonTitles = {};
       function quotesLabel(item) {
         const names = Array.isArray(item.quotedSpokespeople)
@@ -938,8 +937,6 @@
         if (!match) {
           return "";
         }
-        // A mangled hash (e.g. "#page=%") would make decodeURIComponent
-        // throw and break rendering; treat it as unset instead.
         try {
           return decodeURIComponent(match[1]);
         } catch {
@@ -952,8 +949,6 @@
         return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
       }
 
-      // Section ids in the address, so a filtered view can be linked.
-      // `label` must match the feed's `section` value; `short` is the button text.
       const SECTION_OPTIONS = [
         { id: "all", label: "All news", short: "All" },
         { id: "brand", label: "Blue Cross VT News", short: "Blue Cross VT" },
@@ -1070,8 +1065,6 @@
         return allItems.filter((item) => !isOwnedItem(item) && !isSocialItem(item));
       }
 
-      // Feeds published before the section field existed have only the
-      // brand/topic category; treat their topic stories as Vermont news.
       function itemSectionId(item) {
         const section = item.section ||
           (item.category === "Blue Cross VT" ? "Blue Cross VT News" : "Vermont Healthcare News");
@@ -1132,7 +1125,6 @@
             if (option.id === activeSection()) {
               return;
             }
-            // A new section starts on its first page; hashchange re-renders.
             location.hash = buildHash(1, option.id);
           });
           sectionLinksEl.appendChild(button);
@@ -1190,7 +1182,6 @@
         }, 150);
       }
 
-      // Mirrors the diverging ramp in trends.html; keep the two in step.
       const SENTIMENT_COLORS = new Map([
         ["positive", "var(--s-pos)"],
         ["neutral to positive", "var(--s-npos)"],
@@ -1199,9 +1190,6 @@
         ["negative", "var(--s-neg)"],
       ]);
 
-      // Reports of one event share a storyGroupId. The newest matching report
-      // leads and the others are listed beneath it, so a story appears once
-      // however many outlets covered it.
       function groupStories(items) {
         const entries = [];
         const byGroup = new Map();
@@ -1220,8 +1208,6 @@
         return entries;
       }
 
-      // One line of other outlets' reports, linked by outlet name with each
-      // headline on hover. Label and separators match the reason and meta lines.
       function renderRelated(related) {
         const container = document.createElement("p");
         container.className = "related";
@@ -1295,7 +1281,6 @@
           const headline = document.createElement("h2");
           headline.className = "headline";
           const link = document.createElement("a");
-          // Links come from scraped feed content — only allow http(s).
           try {
             const parsed = new URL(item.link);
             if (parsed.protocol === "https:" || parsed.protocol === "http:") {
@@ -1350,8 +1335,6 @@
             swatch.style.background = SENTIMENT_COLORS.get(item.sentiment);
             const label = document.createElement("span");
             label.className = "sentiment-label";
-            // Identity is never colour-alone; the swatch sits beside the word.
-            // Jev's 0-100 score (50 neutral) leads whenever Jev returned label odds.
             label.textContent = Number.isFinite(item.sentimentScore)
               ? `Sentiment: ${item.sentimentScore} · ${item.sentiment}`
               : `Sentiment: ${item.sentiment}`;
@@ -1440,7 +1423,6 @@
         // feature: search-upgrades (copy search and dates from the address)
         if (window.CeruleanSearchTools) {
           CeruleanSearchTools.syncControls();
-          // A linked date range opens the tools so the filter is visible.
           const searchTools = document.getElementById("search-tools");
           const dateFrom = document.getElementById("date-from");
           const dateTo = document.getElementById("date-to");
@@ -1466,8 +1448,6 @@
 
       async function load() {
         try {
-          // Prerendered stories stay on screen while the feed downloads;
-          // renderStories replaces them in one step.
           if (!storiesEl.querySelector("li:not(.status)")) {
             renderLoading();
           }
@@ -1511,8 +1491,6 @@
       }
 
       // feature: search-upgrades
-      // The result set behind the page, before grouping. The date range and
-      // the CSV export both use it, so the file matches what the page counts.
       function dateRangeItems(items) {
         return window.CeruleanSearchTools ? CeruleanSearchTools.filterDates(items) : items;
       }

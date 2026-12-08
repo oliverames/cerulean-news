@@ -4,7 +4,6 @@ import { applyJevRelevance, normalizeJevCache } from "../src/jev-relevance.js";
 import { loadAlignmentProfile } from "../src/jev-alignment.js";
 import { buildReferenceExamples } from "../src/jev-examples.js";
 
-// Every provider response is injected. No credentials, network or paid calls.
 const cutoff = "2026-09-21T00:00:00Z";
 const now = new Date("2026-10-08T12:00:00Z");
 const probabilities = { positive: 1, "neutral to positive": 0, neutral: 0, "neutral to negative": 0, negative: 0 };

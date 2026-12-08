@@ -61,7 +61,6 @@ function fixtureDocuments({ lostDescription = false } = {}) {
       item("https://vtdigger.org/2026/10/08/hospital/", "Hospital update", { matchedTerms: ["UVM Health Network"], category: "Vermont", section: "Vermont Healthcare News", sentimentEligible: undefined, sentiment: undefined, sentimentReason: undefined, sentimentScore: undefined, summary: "UVM Health Network reports a hospital update." }),
     ],
   };
-  // Match the JSON serialization boundary: omitted fields stay omitted.
   const original = JSON.parse(JSON.stringify(audit));
   const targets = original.items.slice(0, 2).map((entry, index) => ({
     key: index ? addedKey : key, storyKey: (index ? "b" : "a").repeat(12), alignmentVersion: "editorial-examples-v2", rubricVersion: "relevance-v2",
@@ -82,8 +81,6 @@ function fixtureDocuments({ lostDescription = false } = {}) {
       delete next.firstSeenAt;
       return next;
     }) };
-  // Nested full item copies test recursive patching, while url/id/guid aliases
-  // deliberately differ from the stable article link.
   feed.items[0].relatedItems = [clone(feed.items[0])];
   return { original, updated, manifest, feed };
 }

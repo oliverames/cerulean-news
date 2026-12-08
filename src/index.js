@@ -1,6 +1,3 @@
-// Feed generator entry point: wires collection, enrichment, archive merge,
-// relevance, summaries, alerts, and outputs together, and re-exports the
-// public surface tests and tooling import from this module.
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parsePositiveInteger, sortItemsByDate } from "./utils.js";
@@ -15,7 +12,7 @@ import {
 import { applyDeterministicRelevance } from "./relevance.js";
 import { applyJevRelevance } from "./jev-relevance.js";
 import { applyHumanRejections } from "./jev-alignment.js";
-import { applyTeamFeedback, fetchTeamFeedback } from "./feedback.js"; // feature: team-feedback
+import { applyTeamFeedback, fetchTeamFeedback } from "./feedback.js";
 import {
   dedupeResolvedItems,
   loadPreviousState,
@@ -123,10 +120,6 @@ export async function generateFeed({
   rssOutputPath = resolveRssOutputPath(),
   jsonOutputPath = resolveJsonOutputPath(rssOutputPath),
   auditJsonOutputPath = resolveAuditJsonOutputPath(rssOutputPath),
-  // Optional external home for the article cache. On Node the cache travels
-  // inside the audit JSON, which is fine at ~8 MB on a machine with real
-  // memory. A Worker isolate gets 128 MB total, so it passes a store that
-  // keeps the cache in KV and loads only the entries this run can touch.
   articleCacheStore = null,
   jevOptions = {},
 } = {}) {
@@ -142,16 +135,11 @@ export async function generateFeed({
   } = await measurePhase(crawlMetrics, "load", () =>
     loadPreviousState(auditJsonOutputPath, jsonOutputPath),
   );
-  // feature: team-feedback. Starts now so the request overlaps collection.
-  // It never rejects: with no config or on any failure it resolves empty.
   const teamFeedbackPromise = fetchTeamFeedback();
-  // /feature: team-feedback
   const collected = await measurePhase(crawlMetrics, "collect", () =>
     collectFeedItems(sources, now, crawlState, crawlMetrics),
   );
   const items = collected.items;
-  // Wave one: the backfill decision consults the cache for archived paywalled
-  // items, so those keys have to be resident before the selection runs.
   if (articleCacheStore) {
     const candidateLinks = previewBackfillCandidates(archivedItems, items)
       .map((item) => item.link)
@@ -175,10 +163,6 @@ export async function generateFeed({
     );
   }
   const enrichmentItems = [...items, ...previewBackfillItems];
-  // Wave two: every key enrichment can read or write. writeArticleCache
-  // stores each entry under both its original and resolved link, so loading
-  // by the links already on the items is enough to hit an existing entry
-  // even when the resolved URL is only discovered mid-run.
   let loadedArticleCacheRefs = null;
   if (articleCacheStore) {
     const enrichmentLinks = enrichmentItems
@@ -188,21 +172,14 @@ export async function generateFeed({
       crawlState.articleCache,
       await articleCacheStore.prefetch(enrichmentLinks),
     );
-    // Snapshot identities before enrichment mutates the cache, so the
-    // writeback can tell changed entries from untouched ones by reference.
     loadedArticleCacheRefs = new Map(Object.entries(crawlState.articleCache));
   }
-  // Streaks ride along in the published sources array, so the audit JSON
-  // doubles as the source-rot dashboard and the persistence layer.
   const sourceResults = applyFailureStreaks(
     collected.sourceResults,
     previousFailureStreaks,
     previousFailureAlertState,
   );
 
-  // Start alerts early so their network wait overlaps the expensive feed work,
-  // but join them before returning so callers know the run's side effects are
-  // complete. Individual endpoint failures remain best-effort and are logged.
   const webhookTargets = configuredWebhookTargets();
   const webhookPromise = triggerWebhooks(
     selectFailureAlerts(
@@ -225,8 +202,6 @@ export async function generateFeed({
       sortItemsByDate(mergeWithArchive(currentMatched, archivedItems, now)),
     ).map(applyDeterministicRelevance),
   );
-  // Opt-in one-time repair from the workflow's manual dispatch. It runs before
-  // summaries and Jev so both see the rebuilt excerpts.
   if (process.env.REBUILD_BRAND_EXCERPTS === "true") {
     crawlMetrics.excerptRebuild = await rebuildBrandExcerpts(mergedItems, {
       articleCache: crawlState.articleCache,
@@ -239,47 +214,31 @@ export async function generateFeed({
   await measurePhase(crawlMetrics, "summarize", () =>
     summarizeItems(mergedItems),
   );
-  // Human exclusions from editorial review decide their own articles, after
-  // Gemini's verdict and before Jev, which then leaves them alone.
-  // feature: team-feedback. Team votes apply first, so an editorial rejection
-  // still outranks a team keep.
   const teamFeedback = applyTeamFeedback(
     mergedItems,
     await teamFeedbackPromise,
     crawlState.feedback,
   );
   crawlMetrics.feedback = teamFeedback.summary;
-  // /feature: team-feedback
   const reviewedItems = await applyHumanRejections(teamFeedback.items, {
     alignment: jevOptions.alignment,
   });
-  // Jev runs last so Gemini cannot overwrite a confident enforced evaluation.
-  // Shadow mode preserves reader output while recording calibration evidence.
   const matchedItems = await measurePhase(crawlMetrics, "jevRelevance", () =>
     applyJevRelevance(reviewedItems, {
       ...jevOptions,
-      feedbackExamples: teamFeedback.examples, // feature: team-feedback
+      feedbackExamples: teamFeedback.examples,
       cache: crawlState.jevCache,
       exampleState: crawlState.jevExamples,
       storyKeys: crawlState.jevStories,
       metrics: (crawlMetrics.jev = {}),
     }),
   );
-  // Sentiment is final here. Brand alerts share the join below with the
-  // failure alerts and never throw.
   const brandAlertPromise = sendBrandAlerts(matchedItems, crawlState, { now });
-  // Successful endpoint-specific alert state is written with the source
-  // results. Failed endpoints remain pending and retry on the next run.
   await Promise.all([webhookPromise, brandAlertPromise]);
   finishCrawlMetrics(crawlMetrics, runStartedMs);
   const rss = buildRss(matchedItems, { now });
   const jsonSummary = buildJsonSummary(matchedItems, sourceResults, now);
-  // Vermont totals and AI findings for the monthly report live in crawlState,
-  // so they are refreshed before the audit below is written. Never throws.
   await refreshMonthlyReportState(jsonSummary.items, crawlState, { now });
-  // With an external store the cache is persisted separately and must not be
-  // duplicated into the audit JSON, which would put the 8 MB back that moving
-  // it out was meant to save.
   const auditCrawlState = articleCacheStore
     ? { ...crawlState, articleCache: {} }
     : crawlState;
@@ -299,12 +258,10 @@ export async function generateFeed({
     auditJsonOutputPath,
   );
   await writeDigestOutputs(matchedItems, { now, rssOutputPath });
-  // Brand alerts for email subscribers, read by the mail Worker.
   await writeEmailAlerts(crawlState.brandAlerts, {
     now,
     outputPath: path.join(path.dirname(rssOutputPath), "alerts.json"),
   });
-  // Monthly leadership report pages, beside the feed. Never fails the run.
   await writeMonthlyReports(jsonSummary.items, {
     outputDir: path.join(path.dirname(rssOutputPath), "reports"),
     now,
@@ -315,9 +272,6 @@ export async function generateFeed({
     resolveStorylinesOutputPath(rssOutputPath),
     now,
   );
-  // Fill the reader's first page into site/index.html next to the feed, so
-  // crawlers see stories. Best-effort: a prerender problem must not fail a run
-  // whose feeds are already written.
   try {
     await prerenderIndex(
       path.join(path.dirname(jsonOutputPath), "index.html"),
@@ -345,14 +299,10 @@ export async function generateFeed({
 }
 
 async function main() {
-  // The calendar fetches a handful of state pages while collection runs. It
-  // records its own failures and never throws, so it cannot fail the run.
   const [result] = await Promise.all([
     generateFeed(),
     generateCalendar({ outputDir: path.dirname(resolveRssOutputPath()) }),
   ]);
-  // Skipped sources are ok-by-definition; don't let them mask a run where
-  // every real fetch failed.
   const healthySources = result.sourceResults.filter(
     (source) => source.ok && !source.skipped,
   );
@@ -366,10 +316,6 @@ async function main() {
   console.log(`Wrote audit JSON to ${result.auditJsonOutputPath}`);
 }
 
-// True only when this module is the process entry point, as it is for
-// `npm run generate`. Bundled into a Worker there is no entry script and no
-// import.meta.url, and evaluating either would throw while the module is
-// still being loaded, which fails the deploy rather than the request.
 function invokedDirectly() {
   try {
     const entryScript = process.argv?.[1];
@@ -392,7 +338,6 @@ if (invokedDirectly()) {
   });
 }
 
-// Re-exports: the public surface for tests and tooling.
 export {
   cleanStorySnippet,
   cleanText,

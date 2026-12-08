@@ -26,7 +26,6 @@ ${JSONLD_START}${JSONLD_END}
 ${LIST_START}${LIST_END}
 </ul></body></html>`;
 
-// Item n is n minutes before a fixed noon, so a higher n is older.
 function makeItem(n, overrides = {}) {
   return {
     title: `Story ${n}`,
@@ -67,10 +66,8 @@ test("feed text is escaped in text, attributes, and JSON-LD", () => {
   assert.equal($("script").length, 0);
   assert.equal($("img").length, 0);
   assert.equal($("[onerror]").length, 0);
-  // Unescaped angle brackets from feed text never reach the markup.
   assert.ok(!list.includes("<img"));
   assert.ok(!list.includes("alert(1)</script>"));
-  // Round trip: what a browser would read back is the original text.
   assert.equal($("h2.headline a").first().text(), item.title);
   assert.equal($(".summary").first().text(), nasty);
   assert.equal($(".related a").first().attr("title"), nasty);
@@ -94,7 +91,6 @@ test("only http and https links become hrefs", () => {
     cheerio.load(renderStoryItem({ item: makeItem(3), related: [] }))("h2 a").attr("href"),
     "https://example.com/story-3",
   );
-  // A link that is not http(s) is left out of the ItemList too.
   assert.equal(
     buildItemListJsonLd([{ item: makeItem(1, { link: "javascript:alert(1)" }), related: [] }])
       .itemListElement.length,
@@ -103,7 +99,6 @@ test("only http and https links become hrefs", () => {
 });
 
 test("the first page holds the newest 25 stories, newest first", () => {
-  // Shuffled input, 40 stories.
   const items = Array.from({ length: 40 }, (_, i) => makeItem(i)).reverse();
   const entries = selectFirstPage(items);
   assert.equal(PAGE_SIZE, 25);
@@ -196,7 +191,6 @@ test("stories use the reader's markup and classes", () => {
   assert.equal($(".sentiment-label").attr("title"), "0 is negative, 50 neutral, 100 positive toward Blue Cross VT");
   assert.equal($("p.sentiment").text(), "Sentiment: 61 · neutral to positive — Measured tone");
 
-  // Promotional preview text and a missing score are handled as in the reader.
   const plain = cheerio.load(
     renderStoryItem({
       item: makeItem(2, {
@@ -225,13 +219,10 @@ test("running the injection twice replaces the block instead of appending", () =
   assert.equal(cheerio.load(once)("li").length, 25);
   assert.equal(cheerio.load(once)('script[type="application/ld+json"]').length, 1);
 
-  // A different feed replaces the earlier stories entirely.
   const other = injectPrerender(once, [makeItem(99, { title: "Only story" })]);
   assert.equal(cheerio.load(other)("li").length, 1);
   assert.ok(!other.includes("Story 3<"));
-  // An empty feed puts the page back to empty markers.
   assert.equal(injectPrerender(once, []), PAGE);
-  // Text like "$&" in a headline is not treated as a replacement pattern.
   const dollars = injectPrerender(PAGE, [makeItem(1, { title: "Costs $& $1 $`" })]);
   assert.ok(dollars.includes("Costs $&amp; $1 $`"));
 });
@@ -311,7 +302,6 @@ test("generateFeed prerenders index.html next to the feed it writes, and again o
 });
 
 test("the committed reader keeps empty prerender markers", async () => {
-  // Generated stories belong in the build output, never in git.
   const html = await readFile(new URL("../site/index.html", import.meta.url), "utf8");
   assert.equal(html.split(LIST_START).length, 2, "one list start marker");
   assert.equal(html.split(LIST_END).length, 2, "one list end marker");
@@ -319,7 +309,6 @@ test("the committed reader keeps empty prerender markers", async () => {
   assert.equal(html.split(JSONLD_END).length, 2, "one JSON-LD end marker");
   assert.equal(blockBetween(html, LIST_START, LIST_END).trim(), "");
   assert.equal(blockBetween(html, JSONLD_START, JSONLD_END).trim(), "");
-  // The list markers sit inside the story list container.
   const $ = cheerio.load(html);
   const list = $("ul#stories");
   assert.equal(list.length, 1);

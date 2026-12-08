@@ -59,8 +59,6 @@ test("invalid activation dates fail closed and low confidence preserves sentimen
   }
   const result = await applyJevRelevance([fresh], { env: {}, mode: "enforce", enforceAfter: cutoff, alignment,
     referenceExamples: references, callJev: async () => answer(0.5, 0.6) });
-  // Uncertain inclusion and low-confidence sentiment keep the decisions; only
-  // the score derived from the odds is added.
   assert.equal(result[0].relevant, fresh.relevant);
   assert.equal(result[0].sentiment, "neutral");
   assert.equal(result[0].sentimentReason, "Existing assessment");
@@ -119,9 +117,6 @@ test("an added article's note gives its subject and the scope it fits", async ()
   assert.equal(calls, 1);
   assert.equal(again.reason, expected);
 
-  // A note written in an earlier format, from a cache entry saved before
-  // scope scores were kept: one request backfills the scores, the note is
-  // rebuilt, and a later run needs no request.
   const legacy = { ...added, reason: "Federal action. Jev added it after the first review left it out." };
   for (const entry of Object.values(cache)) delete entry.scopeSignals;
   const metrics = {};

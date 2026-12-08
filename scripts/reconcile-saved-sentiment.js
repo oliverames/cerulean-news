@@ -1,5 +1,3 @@
-// Provider-free reconciliation. Preserve historical evidence; apply only exact
-// current sentiment contexts. Never copy the old archive over a newer one.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

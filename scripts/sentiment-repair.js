@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// A one-shot, frozen sentiment-odds repair. This never invokes the generator,
-// collects sources, summarizes, sends alerts, or prunes any persisted cache.
 import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
@@ -29,8 +27,6 @@ const fail = code => { throw new RepairError(code); };
 const clone = value => structuredClone(value);
 const probability = value => Number.isFinite(value) && value >= 0 && value <= 1;
 
-// fsync the file before atomic replacement: a send intent or response is
-// durable before the next HTTP request or the publication stage can begin.
 export async function writeJsonAtomic(filename, value) {
   await mkdir(path.dirname(filename), { recursive: true });
   const temporary = `${filename}.${process.pid}.tmp`;
@@ -50,8 +46,6 @@ export async function writeJsonAtomic(filename, value) {
   }
 }
 
-// Reference/feedback matching normalizes URLs, but publication identities must
-// distinguish the archived aliases that differ only by tracking parameters.
 export const repairArticleId = item => hash(String(item?.link || item?.url || ""));
 const articleIdentity = repairArticleId;
 
@@ -65,10 +59,6 @@ function protectedSnapshot(audit, targets) {
   return hash(result);
 }
 
-// Full archived context is retained, including rejected/reference rows. The
-// restoration used by the generator cleans snippets, dates and matched terms.
-// Reassert saved human votes (without fetching new votes) and editorial rejects
-// because the public serialization does not carry those runtime protection flags.
 export async function buildRepairContext({ auditPath, env = process.env, rubric, sentimentRubric, alignment, referenceExamples } = {}) {
   const raw = await readFile(auditPath, "utf8");
   let audit;
@@ -93,8 +83,6 @@ export async function buildRepairContext({ auditPath, env = process.env, rubric,
     rejectionReferences: references.examples.filter(row => row.include === false).length,
     sentimentReferences: references.examples.filter(row => row.sentiment).length,
   };
-  // The small local tracker seed cannot silently stand in for the runner's
-  // complete materialized library. Existing runtime counts are a minimum.
   for (const [name, count] of Object.entries(counts)) {
     if (Number.isInteger(audit.crawlMetrics?.jev?.[name]) && count < audit.crawlMetrics.jev[name]) fail("incomplete_reference_library");
   }
@@ -106,8 +94,6 @@ export async function buildRepairContext({ auditPath, env = process.env, rubric,
   const versions = { alignmentVersion: alignment.version, version: rubric.version, sentimentVersion: sentimentRubric.version };
   const normalized = normalizeJevCache(audit.crawlState.jevCache);
   const byId = new Map(audit.items.map(item => [articleIdentity(item), item]));
-  // References still come from the complete restored archive above. Primary
-  // candidates cannot enter this queue, so do not build their unused requests.
   const entries = selectJevCandidates(items, Infinity).filter(shouldScoreSentiment).map(item => {
     const trace = {};
     const request = buildJevRequest(item, rubric, { sentimentRubric, alignment, referenceExamples: frozen.examples, trace });
@@ -123,9 +109,6 @@ export async function buildRepairContext({ auditPath, env = process.env, rubric,
     }
     const original = byId.get(articleIdentity(item));
     if (!original) fail("unknown_restored_article");
-    // Canonical full request determines the compatible runtime cache key.
-    // The repair transmits only the independent sentiment question, keeping
-    // its exact existing rules/storylines/reference context unchanged.
     const repairRequest = { state: request.state, model: request.model, questions: { sentiment: request.questions.sentiment } };
     return { item, original, request, body: JSON.stringify(repairRequest), canonicalRequestHash: hash(JSON.stringify(request)),
       key, storyKey: shortKey(storyKey), signature, cache };
@@ -245,8 +228,6 @@ export function validateCheckpoint(checkpoint, manifest) {
   return checkpoint;
 }
 
-// Exactly one HTTP attempt. HTTP bodies and exceptions never enter logs or
-// checkpoints; provider failure, quota refusal and ambiguous sends stop the run.
 export async function postRepairRequest(body, { env = process.env, fetchImpl = fetch, timeoutMs = 30000 } = {}) {
   const key = env.TYPESAFE_API_KEY?.trim();
   if (!key) fail("credentials_missing");
@@ -269,10 +250,7 @@ export async function executeRepairBatch(context, manifest, { checkpoint, checkp
   const entries = validateRepairManifest(context, manifest);
   checkpoint = checkpoint ? clone(validateCheckpoint(checkpoint, manifest))
     : { schema: SCHEMA, manifestHash: manifest.manifestHash, entries: {}, status: "pending" };
-  // Refuse a stale publication base before spending a logical request slot.
   applyRepairCheckpoint(context, manifest, checkpoint, currentAudit);
-  // A timeout/crash can have reached the provider. Never infer twice without
-  // a human resolving the ambiguous receipt; failed targets are never replaced.
   if (Object.values(checkpoint.entries).some(row => row.status !== "succeeded")) {
     checkpoint.status = "blocked_prior_attempt";
     await persist(checkpointSummary(checkpoint, manifest));
@@ -280,8 +258,6 @@ export async function executeRepairBatch(context, manifest, { checkpoint, checkp
   }
   const selected = entries.filter(entry => !checkpoint.entries[entry.key]).slice(0, batchSize);
   for (const entry of selected) {
-    // Hash the actual immutable string that will be handed to fetch, rather
-    // than a second serialization that might differ from preflight.
     const body = entry.body;
     if (hash(body) !== entry.target.requestHash) fail("request_body_changed");
     const row = checkpoint.entries[entry.key] = { requestHash: entry.target.requestHash, status: "sending", attemptedAt: now().toISOString() };
@@ -297,8 +273,6 @@ export async function executeRepairBatch(context, manifest, { checkpoint, checkp
       row.completedAt = now().toISOString();
     } catch (error) {
       row.status = "failed";
-      // Only locally defined codes survive. Exception strings can contain
-      // a provider body, credentials, or the private request context.
       row.error = /^(http_\d{3}|credentials_missing|request_transport_failure|response_json_failure|response_model_mismatch|malformed_sentiment_response|missing_usage_receipt)$/.test(error?.message || "")
         ? error.message : "request_failed";
       row.usage = response ? normalizeUsageReceipt(response) : { status: "unavailable" };
@@ -375,7 +349,6 @@ async function main() {
   try { checkpoint = JSON.parse(await readFile(options.checkpoint, "utf8")); }
   catch (error) { if (command !== "execute" || error.code !== "ENOENT") fail("checkpoint_unavailable"); }
   if (command === "execute") {
-    // Refuse missing credentials before writing a send intent.
     if (!process.env.TYPESAFE_API_KEY?.trim()) fail("credentials_missing");
     const currentAudit = options["current-audit"] ? JSON.parse(await readFile(options["current-audit"], "utf8")) : context.audit;
     checkpoint = await executeRepairBatch(context, manifest, { checkpoint, checkpointPath: options.checkpoint, currentAudit,
