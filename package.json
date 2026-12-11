@@ -12,7 +12,7 @@
     "node": ">=20.11"
   },
   "dependencies": {
-    "@sentry/cloudflare": "11.9.0",
+    "@sentry/cloudflare": "11.23.0",
     "cheerio": "^1.1.2",
     "google-news-url-decoder": "^1.2.2"
   },

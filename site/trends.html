@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <meta charset="utf-8">
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-X1CZ0X5LMG"></script>
-    <script src="site.js"></script>
-    <meta charset="utf-8">
+    <script defer src="site.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Cerulean News: Vermont health insurer coverage trends</title>
     <meta name="description" content="Monthly volume, sentiment, and themes of Vermont press coverage naming Vermont-based health insurers, by outlet. Not affiliated with any insurer.">
@@ -903,8 +903,25 @@
 
       function makeTip(tipEl, wrap) {
         return {
-          show(html, x, y) {
-            tipEl.innerHTML = html;
+          show(title, rows, x, y) {
+            const titleEl = document.createElement("span");
+            titleEl.className = "tip-title";
+            titleEl.textContent = title;
+            const dl = document.createElement("dl");
+            for (const row of rows) {
+              const dt = document.createElement("dt");
+              if (row.color) {
+                const swatch = document.createElement("span");
+                swatch.className = "swatch";
+                swatch.style.background = row.color;
+                dt.appendChild(swatch);
+              }
+              dt.appendChild(document.createTextNode(row.label));
+              const dd = document.createElement("dd");
+              dd.textContent = String(row.value);
+              dl.append(dt, dd);
+            }
+            tipEl.replaceChildren(titleEl, dl);
             tipEl.classList.add("visible");
             const bounds = wrap.getBoundingClientRect();
             const width = tipEl.offsetWidth;
@@ -936,10 +953,6 @@
         }
         const available = columnWidth - pad.left - pad.right;
         return Math.max(0, Math.floor(available));
-      }
-
-      function swatchRow(color, label, value) {
-        return `<dt><span class="swatch" style="background:${color}"></span>${label}</dt><dd>${value}</dd>`;
       }
 
       function renderNetChart(buckets) {
@@ -1085,13 +1098,18 @@
             crosshair.setAttribute("x1", x(index));
             crosshair.setAttribute("x2", x(index));
             crosshair.setAttribute("opacity", 1);
-            const rows = SCALE.filter((s) => bucket.counts.get(s.key))
-              .map((s) => swatchRow(s.color, s.label, bucket.counts.get(s.key)))
-              .join("");
+            const rows = [
+              { label: "Net score", value: formatNet(net) },
+              { label: "Clips", value: bucket.total },
+              ...SCALE.filter((s) => bucket.counts.get(s.key)).map((s) => ({
+                color: s.color,
+                label: s.label,
+                value: bucket.counts.get(s.key),
+              })),
+            ];
             tip.show(
-              `<span class="tip-title">${monthLongLabel(bucket.key)}</span>` +
-                `<dl><dt>Net score</dt><dd>${formatNet(net)}</dd>` +
-                `<dt>Clips</dt><dd>${bucket.total}</dd>${rows}</dl>`,
+              monthLongLabel(bucket.key),
+              rows,
               x(index),
               net === null ? pad.top + plotHeight / 2 : y(net),
             );
@@ -1177,9 +1195,15 @@
             });
             const showTip = () => {
               tip.show(
-                `<span class="tip-title">${monthLongLabel(bucket.key)}</span>` +
-                  `<dl>${swatchRow(step.color, step.label, `${count} of ${bucket.total}`)}` +
-                  `<dt>Share</dt><dd>${Math.round(share * 100)}%</dd></dl>`,
+                monthLongLabel(bucket.key),
+                [
+                  {
+                    color: step.color,
+                    label: step.label,
+                    value: `${count} of ${bucket.total}`,
+                  },
+                  { label: "Share", value: `${Math.round(share * 100)}%` },
+                ],
                 cx,
                 pad.top + segmentTop + segHeight / 2,
               );
@@ -1339,16 +1363,16 @@
             "aria-label": `${row.name}: net score ${formatNet(row.net)}, ${row.total} clips${detailText ? `, ${detailText}` : ""}`,
           });
           const showTip = () => {
-            const detail = SCALE.filter((s) => row.counts.get(s.key))
-              .map((s) => swatchRow(s.color, s.label, row.counts.get(s.key)))
-              .join("");
-            tip.show(
-              `<span class="tip-title">${row.name}</span>` +
-                `<dl><dt>Net score</dt><dd>${formatNet(row.net)}</dd>` +
-                `<dt>Clips</dt><dd>${row.total}</dd>${detail}</dl>`,
-              end,
-              cy,
-            );
+            const rows = [
+              { label: "Net score", value: formatNet(row.net) },
+              { label: "Clips", value: row.total },
+              ...SCALE.filter((s) => row.counts.get(s.key)).map((s) => ({
+                color: s.color,
+                label: s.label,
+                value: row.counts.get(s.key),
+              })),
+            ];
+            tip.show(row.name, rows, end, cy);
           };
           const hideTip = () => tip.hide();
           rect.addEventListener("mouseenter", showTip);
@@ -1466,12 +1490,16 @@
             "aria-label": `${monthLongLabel(month.key)}: ${month.total} stories, ${month.scored} scored${pending > 0 ? `, ${pending} awaiting score` : ""}`,
           });
           const showTip = () => {
+            const rows = [
+              { label: "Stories", value: month.total },
+              { label: "Scored", value: month.scored },
+            ];
+            if (pending > 0) {
+              rows.push({ label: "Awaiting score", value: pending });
+            }
             tip.show(
-              `<span class="tip-title">${monthLongLabel(month.key)}</span>` +
-                `<dl><dt>Stories</dt><dd>${month.total}</dd>` +
-                `<dt>Scored</dt><dd>${month.scored}</dd>` +
-                (pending > 0 ? `<dt>Awaiting score</dt><dd>${pending}</dd>` : "") +
-                `</dl>`,
+              monthLongLabel(month.key),
+              rows,
               cx,
               pad.top + plotHeight - barHeight,
             );
@@ -1603,9 +1631,11 @@
           });
           const showTip = () => {
             tip.show(
-              `<span class="tip-title">${row.term}</span>` +
-                `<dl><dt>Stories</dt><dd>${row.count}</dd>` +
-                `<dt>Share</dt><dd>${sharePct}</dd></dl>`,
+              row.term,
+              [
+                { label: "Stories", value: row.count },
+                { label: "Share", value: sharePct },
+              ],
               pad.left + barLength,
               cy,
             );
@@ -2039,18 +2069,17 @@
             crosshair.setAttribute("x1", x(i));
             crosshair.setAttribute("x2", x(i));
             crosshair.setAttribute("opacity", 1);
-            const rows = series
-              .map((s) =>
-                swatchRow(
-                  s.color,
-                  s.label,
-                  `${m.counts[s.key]} (${pctText(m.shares[s.key])})`,
-                ),
-              )
-              .join("");
+            const rows = [
+              ...series.map((s) => ({
+                color: s.color,
+                label: s.label,
+                value: `${m.counts[s.key]} (${pctText(m.shares[s.key])})`,
+              })),
+              { label: "Combined", value: m.total },
+            ];
             tip.show(
-              `<span class="tip-title">${monthLongLabel(m.key)}</span>` +
-                `<dl>${rows}<dt>Combined</dt><dd>${m.total}</dd></dl>`,
+              monthLongLabel(m.key),
+              rows,
               x(i),
               pad.top + plotHeight / 2,
             );
@@ -2144,17 +2173,14 @@
             "aria-label": `${monthLongLabel(m.key)}: ${series.map((s) => `${s.label} ${m.counts[s.key]} of ${m.total} (${pctText(m.shares[s.key])})`).join(", ")}`,
           });
           const showTip = () => {
-            const rows = series
-              .map((s) =>
-                swatchRow(
-                  s.color,
-                  s.label,
-                  `${m.counts[s.key]} of ${m.total} (${pctText(m.shares[s.key])})`,
-                ),
-              )
-              .join("");
+            const rows = series.map((s) => ({
+              color: s.color,
+              label: s.label,
+              value: `${m.counts[s.key]} of ${m.total} (${pctText(m.shares[s.key])})`,
+            }));
             tip.show(
-              `<span class="tip-title">${monthLongLabel(m.key)}</span><dl>${rows}</dl>`,
+              monthLongLabel(m.key),
+              rows,
               cx,
               pad.top + plotHeight / 2,
             );
