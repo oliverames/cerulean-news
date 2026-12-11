@@ -1,0 +1,143 @@
+/* Shared frame styles extracted from the inline <style> blocks. */
+
+body {
+  margin: 0;
+  background: #fff;
+  color: var(--fg);
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.page {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 18px 16px 48px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.9rem;
+  margin-bottom: 24px;
+}
+
+.topbar .button {
+  display: inline-block;
+  padding: 4px 12px;
+  border: 1px solid var(--fg);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.topbar .button:hover { background: var(--surface); }
+
+h1 { margin: 0 0 6px; font-size: 1.65rem; font-weight: 700; }
+
+.title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  margin: 0 0 6px;
+}
+
+.title-row h1 { flex: 0 0 auto; margin: 0; }
+
+.tricolor { display: flex; height: 5px; margin: 0 0 18px; }
+
+.tricolor span { flex: 1; }
+
+.tricolor .c1 { background: var(--bar-1); }
+
+.tricolor .c2 { background: var(--bar-2); }
+
+.tricolor .c3 { background: var(--bar-3); }
+
+.dateline {
+  font-style: italic;
+  margin: 0 0 0 auto;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .title-row { display: block; }
+  .title-row h1 { margin-bottom: 4px; }
+  .dateline { margin: 0; text-align: left; }
+}
+
+.status .retry-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  color: var(--link);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.legend li { display: flex; align-items: center; gap: 5px; }
+
+.feedback-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.feedback-link:hover { color: var(--fg); }
+
+.affiliation {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 2px solid var(--bar-1);
+  border-radius: 4px;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.affiliation strong { color: var(--bar-1); }
+
+.copyright {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.site-notes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 10px;
+  row-gap: 5px;
+  margin: 0;
+}
+
+.site-notes dt { color: var(--fg); font-weight: 700; }
+
+.site-notes dd { margin: 0; }
+
+footer a { color: var(--muted); }
+
+@media (max-width: 520px) {
+  .site-notes { display: block; }
+  .site-notes dt { display: inline; }
+  .site-notes dt::after { content: ": "; }
+  .site-notes dd { display: inline; }
+  .site-notes dd::after { content: ""; display: block; margin-bottom: 6px; }
+}
+
+/* feature: discoverability. One muted line of links under the title
+   bar, so the secondary pages are one click from the reader. */
+.more-links {
+  margin: -8px 0 18px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}

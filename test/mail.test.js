@@ -992,7 +992,9 @@ test("the subscribe page has the form, the honeypot, the three lists, and a priv
   assert.match(page, /fetch\("\/api\/mail\/subscribe"/);
   assert.match(page, /only your email address, the lists you chose, and a log of what we sent you/);
   assert.match(page, /<strong>Not affiliated\.<\/strong>/);
-  assert.match(page, /max-width: 560px/);
+  assert.match(page, /<link rel="stylesheet" href="site.css">/);
+  const css = readFileSync(new URL("../site/site.css", import.meta.url), "utf8");
+  assert.match(css, /max-width: 560px/);
   assert.doesNotMatch(page, /prefers-color-scheme/);
 });
 
