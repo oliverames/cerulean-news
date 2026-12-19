@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Run targeted local verification for cerulean-news changes before committing.
+description: Run targeted local verification for cerulean-news changes. Use before committing, when asked to verify or check a change, or before handoff in cerulean-news (newsletter and report generators, publication guard).
 ---
 
 # Verify cerulean-news
