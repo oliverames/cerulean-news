@@ -7,6 +7,8 @@ description: Run targeted local verification for cerulean-news changes. Use befo
 
 Run targeted checks for what changed before committing or handing off.
 
+Before opening a PR, run `bash scripts/check.sh`: it is the pre-PR gate, runs every fast check, and is what the cloud Stop hook runs.
+
 ## Steps
 
 1. Run the project checks:
