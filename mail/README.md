@@ -42,7 +42,7 @@ Email Sending needs the Workers Paid plan and `cerulean.news` onboarded as a sen
 
    ```bash
    openssl rand -base64 48        # save the output in 1Password as "Cerulean News mail signing secret"
-   op read "op://Private/Cerulean News mail signing secret/password" | npx wrangler@4 secret put MAIL_SIGNING_SECRET --name cerulean-news-mail
+   op read "op://Development/Cerulean News mail signing secret/password" | npx wrangler@4 secret put MAIL_SIGNING_SECRET --name cerulean-news-mail
    ```
 
    Adjust the vault and item name to match. If the Worker does not exist yet, Wrangler offers to create it, which is fine. It signs every link, so a new value breaks every unsubscribe and preferences link in emails already sent.
@@ -180,7 +180,7 @@ Do these after the mail Worker's own setup above, or as part of it.
 2. **Admins.** Set `ADMIN_EMAILS` to a comma-separated list of the addresses that may sign in as admins, whatever their domain. Keep the canonical copy in 1Password, as the item "Cerulean News admin emails". Trimming and lowercasing are automatic, and matching is exact.
 
    ```bash
-   op read "op://Private/Cerulean News admin emails/password" | npx wrangler@4 secret put ADMIN_EMAILS --name cerulean-news-mail
+   op read "op://Development/Cerulean News admin emails/password" | npx wrangler@4 secret put ADMIN_EMAILS --name cerulean-news-mail
    ```
 
    An admin can sign in, vote, list every vote, and undo any vote. There is no admin column in the database. To remove an admin, edit the secret. The change ends that session on the next request.
@@ -188,8 +188,8 @@ Do these after the mail Worker's own setup above, or as part of it.
 
    ```bash
    openssl rand -base64 48        # save the output in 1Password
-   op read "op://Private/Cerulean News feedback export token/password" | npx wrangler@4 secret put FEEDBACK_EXPORT_TOKEN --name cerulean-news-mail
-   op read "op://Private/Cerulean News feedback export token/password" | gh secret set FEEDBACK_EXPORT_TOKEN
+   op read "op://Development/Cerulean News feedback export token/password" | npx wrangler@4 secret put FEEDBACK_EXPORT_TOKEN --name cerulean-news-mail
+   op read "op://Development/Cerulean News feedback export token/password" | gh secret set FEEDBACK_EXPORT_TOKEN
    ```
 
    The GitHub secret is `FEEDBACK_EXPORT_TOKEN`. The publish workflow also reads an optional `FEEDBACK_EXPORT_URL` secret and otherwise uses `https://cerulean.news/api/mail/feedback/export`. Until the token secret exists the pipeline does not fetch anything and nothing changes.
