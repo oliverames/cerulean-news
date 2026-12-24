@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { LIVE_ARTIFACTS } from "../scripts/publish-sentiment-repair.js";
@@ -25,4 +25,14 @@ test("persistent mismatch stops after bounded public reads", () => withSite(asyn
   let calls = 0, waits = 0;
   await assert.rejects(verifySentimentReadback({ siteDir, wait: async () => { waits++; }, fetchImpl: async () => { calls++; return new Response("stale"); } }), /sentiment_publication_readback_mismatch/);
   assert.equal(calls, 54); assert.equal(waits, 5);
+}));
+test("a split publication is not verified until its cache file matches", () => withSite(async siteDir => {
+  await writeFile(path.join(siteDir, "feed-audit.json"), JSON.stringify({ crawlState: { cacheFile: "crawl-cache.json" } }));
+  await writeFile(path.join(siteDir, "crawl-cache.json"), "current");
+  const read = cache => verifySentimentReadback({ siteDir, attempts: 1, fetchImpl: async url => {
+    const name = new URL(url).pathname.slice(1);
+    return new Response(name === "crawl-cache.json" ? cache : await readFile(path.join(siteDir, name)));
+  } });
+  await assert.rejects(read("stale"), /sentiment_publication_readback_mismatch/);
+  assert.deepEqual(await read("current"), { verifiedFiles: 10, readbackAttempt: 1 });
 }));

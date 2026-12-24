@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { encodeAudit } from "../src/audit-state.js";
 import { ARTIFACTS, fetchPublication, seedPublication, verifyCurrentMain, verifyFileSizes, verifyPublicationUnchanged } from "../scripts/publication-guard.js";
 
 function fixture() {
@@ -79,13 +80,16 @@ test("a split publication seeds its cache file and refuses a missing, older or c
   const siteDir = path.join(root, "site"), baselineDir = path.join(root, "baseline");
   const bundle = fixture();
   const { generatedAt } = JSON.parse(bundle["feed-audit.json"]);
-  bundle["feed-audit.json"] = JSON.stringify({ audit: true, generatedAt, items: [], sources: [], crawlState: { cacheFile: "crawl-cache.json" } });
+  const encoded = jevCache => encodeAudit({ audit: true, generatedAt, items: [], sources: [], crawlState: { articleCache: {}, jevCache } });
+  const current = encoded({ answer: { include: 1 } });
+  bundle["feed-audit.json"] = current.audit;
   await assert.rejects(fetchPublication({ fetchImpl: fakeFetch(bundle) }), /publication_artifact_unavailable/);
-  bundle["crawl-cache.json"] = JSON.stringify({ generatedAt: "older", articleCache: {}, jevCache: {} });
+  // A sentiment repair keeps generatedAt, so the time alone cannot tell these two apart.
+  bundle["crawl-cache.json"] = encoded({}).cache;
   await assert.rejects(fetchPublication({ fetchImpl: fakeFetch(bundle) }), /invalid_publication_bundle/);
   bundle["crawl-cache.json"] = JSON.stringify({ generatedAt, articleCache: {} });
   await assert.rejects(fetchPublication({ fetchImpl: fakeFetch(bundle) }), /missing one of its caches/);
-  bundle["crawl-cache.json"] = JSON.stringify({ generatedAt, articleCache: {}, jevCache: {} });
+  bundle["crawl-cache.json"] = current.cache;
   assert.deepEqual(await seedPublication({ siteDir, baselineDir, fetchImpl: fakeFetch(bundle) }), { seededFiles: 10 });
   assert.equal(await readFile(path.join(siteDir, "crawl-cache.json"), "utf8"), bundle["crawl-cache.json"]);
   assert.deepEqual(await verifyPublicationUnchanged({ baselineDir, fetchImpl: fakeFetch(bundle) }), { verifiedFiles: 10 });

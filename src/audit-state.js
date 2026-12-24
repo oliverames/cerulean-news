@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { readText, writeText } from "./fsx.js";
@@ -18,6 +19,7 @@ export class CrawlCacheError extends Error {}
 
 const isRecord = (value) =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const hashText = (text) => createHash("sha256").update(text).digest("hex");
 const encode = (value) => `${JSON.stringify(value)}\n`;
 
 export function crawlCacheFile(audit) {
@@ -45,11 +47,18 @@ export function encodeAudit(audit) {
     caches[key] = crawlState[key] || {};
     delete crawlState[key];
   }
+  const cache = encode(caches);
   crawlState.cacheFile = CRAWL_CACHE_FILE;
+  crawlState.cacheHash = hashText(cache);
   return {
-    cache: encode(caches),
+    cache,
     audit: encode({ ...audit, crawlState, items: audit.items.map(withoutRepeatedFields) }),
   };
+}
+
+// Two downloads can come from different publications. The hash proves they are a pair.
+export function crawlCacheMatches(audit, cacheText) {
+  return audit?.crawlState?.cacheHash === hashText(cacheText);
 }
 
 export function joinAudit(audit, cache) {
@@ -57,7 +66,7 @@ export function joinAudit(audit, cache) {
   if (!CACHE_KEYS.every((key) => isRecord(cache?.[key]))) {
     throw new CrawlCacheError(`${CRAWL_CACHE_FILE} is missing one of its caches: ${CACHE_KEYS.join(", ")}`);
   }
-  const { cacheFile, ...crawlState } = audit.crawlState;
+  const { cacheFile, cacheHash, ...crawlState } = audit.crawlState;
   for (const key of CACHE_KEYS) crawlState[key] = cache[key];
   return { ...audit, crawlState };
 }

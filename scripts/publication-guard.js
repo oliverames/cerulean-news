@@ -1,7 +1,7 @@
 import { readFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CRAWL_CACHE_FILE, crawlCacheFile, joinAudit } from "../src/audit-state.js";
+import { CRAWL_CACHE_FILE, crawlCacheFile, crawlCacheMatches, joinAudit } from "../src/audit-state.js";
 
 export const ARTIFACTS = ["feed-audit.json", "feed.json", "feed.rss", "digest.json", "digest.html", "storylines.json", "calendar.json", "calendar.ics", "alerts.json"];
 // Cloudflare Pages rejects a deployment that holds one file over 25 MiB.
@@ -38,9 +38,8 @@ export async function fetchPublication({ fetchImpl = fetch, base = "https://blue
     !bundle["feed.rss"].toString().includes("</rss>") || !bundle["digest.html"].toString().toLowerCase().includes("</html>") ||
     !bundle["calendar.ics"].toString().includes("END:VCALENDAR")) throw new Error("invalid_publication_bundle");
   if (bundle[CRAWL_CACHE_FILE]) {
-    const cache = json(CRAWL_CACHE_FILE);
-    joinAudit(a, cache);
-    if (cache.generatedAt !== a.generatedAt) throw new Error("invalid_publication_bundle");
+    joinAudit(a, json(CRAWL_CACHE_FILE));
+    if (!crawlCacheMatches(a, bundle[CRAWL_CACHE_FILE])) throw new Error("invalid_publication_bundle");
   }
   return bundle;
 }

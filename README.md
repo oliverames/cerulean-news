@@ -48,6 +48,8 @@ To collect sources and write feeds, run `npm run generate`. Generation makes net
 
 The generator writes:
 
+The live `feed-audit.json` and `crawl-cache.json` are the only copy of the feed's saved state. Code from before December 24, 2026 reads the caches from inside `feed-audit.json`, so going back to it would drop them without an error. Fix forward, or first publish a joined file made with `scripts/join-audit.js` and `jq -c`, which must be under 25 MiB.
+
 | Output | Path | Purpose |
 | --- | --- | --- |
 | RSS | `site/feed.rss` | Subscriber-friendly RSS 2.0 feed |
