@@ -48,11 +48,14 @@ To collect sources and write feeds, run `npm run generate`. Generation makes net
 
 The generator writes:
 
+The live `feed-audit.json` and `crawl-cache.json` are the only copy of the feed's saved state. Code from before December 24, 2026 reads the caches from inside `feed-audit.json`, so going back to it would drop them without an error. Fix forward, or first publish a joined file made with `scripts/join-audit.js` and `jq -c`, which must be under 25 MiB.
+
 | Output | Path | Purpose |
 | --- | --- | --- |
 | RSS | `site/feed.rss` | Subscriber-friendly RSS 2.0 feed |
 | JSON Feed | `site/feed.json` | Public reader data and machine-readable feed |
 | Audit JSON | `site/feed-audit.json` | Rejected items, source status, summary cache, and archive state |
+| Crawl cache | `site/crawl-cache.json` | Article and Jev caches, kept apart because Cloudflare Pages limits one file to 25 MiB |
 | Reader | `site/index.html` | Text-only browser with search and paging |
 | Storylines | `site/storylines.json` | Weekly volume, brand sentiment, and stories for each tracked storyline |
 
@@ -378,7 +381,7 @@ Eligible BCBSVT press coverage also receives a five-label sentiment question fro
 
 The v2 inclusion question shares the existing Gemini policy: brand coverage, Vermont health care broadly, New England health care, and national insurance/payer, health-policy, or drug-coverage reporting. National reporting does not need a Vermont consequence. A Vermont publisher alone does not make syndicated subject matter local.
 
-Successful evaluations are cached in the audit feed's `crawlState.jevCache`. The key is the story part (the request without its reference examples, plus the rubric, model, and alignment versions) and the reference part (the ids of the reference examples the request carries, in order, with the label each list shows: include for the inclusion list, sentiment for the sentiment list). A changed title, excerpt, outlet, matched term, rubric, or model still misses, and so does a changed example label or a different set of examples. Reworded example text does not. Each entry also keeps a short story key so a later miss can be classified. Cached answers are reapplied after summaries, and the default 25-call cap advances to unevaluated articles. The cache retains typed signals only, and entries for departed candidates are pruned. Reader JSON and RSS do not contain the cache.
+Successful evaluations are cached in `jevCache` in `crawl-cache.json`. The key is the story part (the request without its reference examples, plus the rubric, model, and alignment versions) and the reference part (the ids of the reference examples the request carries, in order, with the label each list shows: include for the inclusion list, sentiment for the sentiment list). A changed title, excerpt, outlet, matched term, rubric, or model still misses, and so does a changed example label or a different set of examples. Reworded example text does not. Each entry also keeps a short story key so a later miss can be classified. Cached answers are reapplied after summaries, and the default 25-call cap advances to unevaluated articles. The cache retains typed signals only, and entries for departed candidates are pruned. Reader JSON and RSS do not contain the cache.
 
 The excerpt and outlet of a reference example come from the archive copy of its URL. Each example's excerpt and outlet are frozen the first time they are non-empty, in `crawlState.jevExamples` keyed by example id, and never overwritten. An example whose archive copy leaves keeps its frozen text. The headline of a rejection or team example, which also comes from the archive, is frozen the same way. Retrieval ranks examples by word overlap with that text, so it ranks by the frozen words: identical to before on the first run, and stable after. A seed row's own title and editorial context are not frozen and are not in the key, so editing them in the seed does not invalidate answers already cached.
 
@@ -497,6 +500,7 @@ For a local run that does not touch committed outputs, write to a temporary dire
 ```bash
 mkdir -p /tmp/cerulean-news
 cp site/feed-audit.json /tmp/cerulean-news/feed-audit.json
+[ ! -f site/crawl-cache.json ] || cp site/crawl-cache.json /tmp/cerulean-news/crawl-cache.json
 
 RSS_OUTPUT_PATH=/tmp/cerulean-news/feed.rss \
 JSON_OUTPUT_PATH=/tmp/cerulean-news/feed.json \

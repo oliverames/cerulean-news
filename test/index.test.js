@@ -6491,6 +6491,8 @@ test("publish workflow preserves durable state and classifies runtime inputs", a
   const seedPosition = workflow.indexOf("node scripts/publication-guard.js seed");
   assert.ok(seedPosition < workflow.indexOf("name: Generate feed"), "validated state is seeded before generation");
   assert.ok(workflow.indexOf("node scripts/publication-guard.js unchanged") < workflow.indexOf("name: Deploy to Cloudflare Pages"), "live seed changes block deployment");
+  const sizePosition = workflow.indexOf("node scripts/publication-guard.js sizes");
+  assert.ok(sizePosition > workflow.indexOf("name: Build monthly reports for static deploy") && sizePosition < workflow.indexOf("name: Deploy to Cloudflare Pages"), "file sizes are checked after every build and before deployment");
   assert.doesNotMatch(workflow, /seed "\$SITE_URL\/feed\.json"/);
   assert.match(
     workflow,

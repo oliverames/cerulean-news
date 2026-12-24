@@ -8,6 +8,7 @@ import test from "node:test";
 import { buildDigest, buildDigestPage, MAIL_FOOTER_TEXT } from "../src/digest.js";
 import { buildRss } from "../src/outputs.js";
 import { buildStorylinesSummary } from "../src/storylines.js";
+import { encodeAudit, joinAudit, readAudit } from "../src/audit-state.js";
 import { LIVE_ARTIFACTS, PRESERVED_ARTIFACTS, patchPublicFeed, publishSentimentRepair, validatePublicationAudit } from "../scripts/publish-sentiment-repair.js";
 
 const time = "2026-10-08T13:36:49.427Z";
@@ -43,7 +44,7 @@ function protectedAudit(audit, targets) {
   return next;
 }
 
-function fixtureDocuments({ lostDescription = false } = {}) {
+function fixtureDocuments({ lostDescription = false, split = false } = {}) {
   const audit = {
     generatedAt: time, audit: true, itemCount: 4, totalItemCount: 4, visibleItemCount: 3, rejectedItemCount: 1,
     sources: [{ name: "VTDigger", failureAlertDeliveries: ["existing-delivery"] }],
@@ -61,7 +62,8 @@ function fixtureDocuments({ lostDescription = false } = {}) {
       item("https://vtdigger.org/2026/10/08/hospital/", "Hospital update", { matchedTerms: ["UVM Health Network"], category: "Vermont", section: "Vermont Healthcare News", sentimentEligible: undefined, sentiment: undefined, sentimentReason: undefined, sentimentScore: undefined, summary: "UVM Health Network reports a hospital update." }),
     ],
   };
-  const original = JSON.parse(JSON.stringify(audit));
+  const files = encodeAudit(audit);
+  const original = split ? joinAudit(JSON.parse(files.audit), JSON.parse(files.cache)) : JSON.parse(JSON.stringify(audit));
   const targets = original.items.slice(0, 2).map((entry, index) => ({
     key: index ? addedKey : key, storyKey: (index ? "b" : "a").repeat(12), alignmentVersion: "editorial-examples-v2", rubricVersion: "relevance-v2",
     originalCacheHash: sha(original.crawlState.jevCache[index ? addedKey : key] ?? null), cacheBaseline: index ? null : clone(original.crawlState.jevCache[key]),
@@ -107,6 +109,10 @@ async function setup(t, options = {}) {
     "alerts.json": '{"count":1,"html":"Preserve alert bytes","text":"Preserve alert state"}\n',
     "index.html": '<!doctype html><html><head><!-- prerender-jsonld:start --><!-- prerender-jsonld:end --></head><body><div id="reader-sentinel">Existing reader UI</div><!-- prerender:start --><!-- prerender:end --></body></html>\n',
   };
+  if (options.split) {
+    const files = encodeAudit(docs.original);
+    artifacts["feed-audit.json"] = files.audit; artifacts["crawl-cache.json"] = files.cache;
+  }
   await Promise.all(Object.entries(artifacts).map(([name, body]) => writeFile(path.join(siteDir, name), body)));
   const updatedAuditPath = path.join(repairDir, "feed-audit.json");
   const receiptPath = path.join(repairDir, "publication.json");
@@ -296,5 +302,25 @@ test("CLI refusal logs omit document and assertion content", async t => {
   assert.equal(completed.status, 1);
   assert.equal(completed.stderr.trim(), "Sentiment publication failed: publication_invariant_failed");
   assert.ok(!`${completed.stdout}${completed.stderr}`.includes("ARTICLE_CANARY"));
+  await assertNoWrites(fixture);
+});
+
+test("a split publication stays split and takes the repair in both state files", async t => {
+  const fixture = await setup(t, { split: true });
+  await writeFile(fixture.updatedAuditPath, `${JSON.stringify(fixture.updated, null, 2)}\n`);
+  const receipt = await publishSentimentRepair(fixture);
+  assert.equal(receipt.changedCacheEntryCount, 2);
+  const auditPath = path.join(fixture.siteDir, "feed-audit.json");
+  const files = encodeAudit(fixture.updated);
+  assert.equal(await readFile(auditPath, "utf8"), files.audit, "the audit stays compact and without its caches");
+  assert.equal(await readFile(path.join(fixture.siteDir, "crawl-cache.json"), "utf8"), files.cache);
+  assert.deepEqual(await readAudit(auditPath), fixture.updated);
+});
+
+test("a refused split publication restores both state files", async t => {
+  const fixture = await setup(t, { split: true });
+  fixture.manifest.targets.pop();
+  await writeFile(path.join(fixture.repairDir, "manifest.json"), JSON.stringify(fixture.manifest));
+  await assert.rejects(publishSentimentRepair(fixture));
   await assertNoWrites(fixture);
 });

@@ -141,6 +141,7 @@ test("_headers keeps pages.dev copies and the audit archive out of search", asyn
   assert.match(headers, /^https:\/\/:project\.pages\.dev\/\*\n\s+X-Robots-Tag: noindex$/m);
   assert.match(headers, /^https:\/\/:version\.:project\.pages\.dev\/\*\n\s+X-Robots-Tag: noindex$/m);
   assert.match(headers, /^\/feed-audit\.json\n\s+X-Robots-Tag: noindex$/m);
+  assert.match(headers, /^\/crawl-cache\.json\n\s+X-Robots-Tag: noindex$/m);
   assert.doesNotMatch(headers, /^\/\*\n\s+X-Robots-Tag: noindex/m);
 });
 

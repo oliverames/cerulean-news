@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { hash, buildRepairContext, repairArticleId } from "./sentiment-repair.js";
 import { generateFeed } from "../src/index.js";
+import { readAudit, writeAudit } from "../src/audit-state.js";
 import { normalizeJevCache } from "../src/jev-relevance.js";
 import { loadAlignmentProfile } from "../src/jev-alignment.js";
 import { APPROVED_FREEZE_HASH, APPROVED_CHECKPOINT_HASH } from "./reconcile-saved-sentiment.js";
@@ -16,7 +17,7 @@ export async function verifyPublisherPreservation({ siteDir = "site", savedManif
     return value ? [[key, value]] : [];
   }));
   const auditPath = path.join(siteDir, "feed-audit.json");
-  const before = JSON.parse(await readFile(auditPath));
+  const before = await readAudit(auditPath);
   const context = await buildRepairContext({ ...contextOptions, env: policyEnv, auditPath });
   const aliases = new Map(context.entries.map(entry => [repairArticleId(entry.original), entry]));
   const successful = savedManifest.targets.filter(target => checkpoint.entries[target.key]?.status === "succeeded");
@@ -36,7 +37,7 @@ export async function verifyPublisherPreservation({ siteDir = "site", savedManif
   let blockedFetches = 0;
   globalThis.fetch = async () => { blockedFetches++; throw new Error("outbound_fetch_disabled_in_publisher_verification"); };
   try {
-    await Promise.all([copyFile(auditPath, path.join(tmp, "feed-audit.json")), copyFile(path.join(siteDir, "feed.json"), path.join(tmp, "feed.json")),
+    await Promise.all([writeAudit(path.join(tmp, "feed-audit.json"), before), copyFile(path.join(siteDir, "feed.json"), path.join(tmp, "feed.json")),
       writeFile(path.join(tmp, "index.html"), "<!doctype html><html><body></body></html>")]);
     const result = await generateFeed({ sources: [], now: new Date(before.generatedAt), rssOutputPath: path.join(tmp, "feed.rss"),
       jsonOutputPath: path.join(tmp, "feed.json"), auditJsonOutputPath: path.join(tmp, "feed-audit.json"),
@@ -45,7 +46,7 @@ export async function verifyPublisherPreservation({ siteDir = "site", savedManif
         referenceExamples: contextOptions.referenceExamples,
         ...(contextOptions.rubric ? { rubric: contextOptions.rubric } : {}),
         ...(contextOptions.sentimentRubric ? { sentimentRubric: contextOptions.sentimentRubric } : {}) } });
-    const after = JSON.parse(await readFile(path.join(tmp, "feed-audit.json")));
+    const after = await readAudit(path.join(tmp, "feed-audit.json"));
     const normalizedAfter = normalizeJevCache(after.crawlState.jevCache);
     for (const [key, row] of Object.entries(normalizedBefore)) if (!isDeepStrictEqual(row, normalizedAfter[key])) throw new Error("publisher_dropped_saved_evidence");
     const beforeItems = new Map(before.items.map(item => [repairArticleId(item), item]));

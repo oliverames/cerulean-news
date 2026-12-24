@@ -7,6 +7,9 @@ https://:version.:project.pages.dev/*
 /feed-audit.json
   X-Robots-Tag: noindex
 
+/crawl-cache.json
+  X-Robots-Tag: noindex
+
 /feedback-admin
   X-Robots-Tag: noindex
 

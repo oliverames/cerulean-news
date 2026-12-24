@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { crawlCacheFile, encodeAudit, joinAudit } from "../src/audit-state.js";
 import { buildDigest, buildDigestPage, MAIL_FOOTER_TEXT } from "../src/digest.js";
 import { normalizeJevCache, SENTIMENT_CONFIDENCE_THRESHOLD, sentimentScoreFromProbabilities } from "../src/jev-relevance.js";
 import { buildMonthlyReportPages } from "../src/monthly-report.js";
@@ -309,12 +310,15 @@ export async function publishSentimentRepair({ siteDir, updatedAuditPath, receip
   }
   const filenames = [...LIVE_ARTIFACTS, "index.html"];
   const entries = await Promise.all(filenames.map(async name => [name, await readFile(path.join(siteDir, name))]));
+  const publishedAudit = JSON.parse(entries[0][1]);
+  const cacheFile = crawlCacheFile(publishedAudit);
+  if (cacheFile) entries.push([cacheFile, await readFile(path.join(siteDir, cacheFile))]);
   const blobs = Object.fromEntries(entries);
   requireArtifacts(blobs);
   const [updatedRaw, manifestRaw] = await Promise.all([
     readFile(updatedAuditPath), readFile(path.join(path.dirname(updatedAuditPath), "manifest.json")),
   ]);
-  const original = JSON.parse(blobs["feed-audit.json"]);
+  const original = cacheFile ? joinAudit(publishedAudit, JSON.parse(blobs[cacheFile])) : publishedAudit;
   const updated = JSON.parse(updatedRaw);
   const manifest = JSON.parse(manifestRaw);
   const { targetIds, keys } = validatePublicationAudit(original, updated, manifest);
@@ -342,8 +346,11 @@ export async function publishSentimentRepair({ siteDir, updatedAuditPath, receip
   const index = injectPrerender(blobs["index.html"].toString(), patched.feed.items);
   assert.ok(index !== null, "the existing reader requires prerender markers");
   const reports = buildMonthlyReportPages(patched.feed.items, { now: generatedAt, state: updated.crawlState.monthlyReports });
+  const updatedFiles = encodeAudit(updated);
   const output = new Map([
-    ["feed-audit.json", updatedRaw],
+    ...(cacheFile
+      ? [[cacheFile, updatedFiles.cache], ["feed-audit.json", updatedFiles.audit]]
+      : [["feed-audit.json", `${JSON.stringify(updated)}\n`]]),
     ["feed.json", `${JSON.stringify(patched.feed, null, 2)}\n`],
     ["feed.rss", rss],
     ["digest.json", `${JSON.stringify(digest, null, 2)}\n`],

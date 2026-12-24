@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { readAudit } from "../src/audit-state.js";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { buildRepairContext, validateRepairManifest, validateCheckpoint, applyRepairCheckpoint, parseRepairResponse,
@@ -93,7 +94,7 @@ async function main() {
   const context = await buildRepairContext({ auditPath: "repair/freeze/frozen-feed-audit.json" });
   const manifest = JSON.parse(await readFile("repair/freeze/manifest.json"));
   const checkpoint = JSON.parse(await readFile("repair/checkpoint.json"));
-  const currentAudit = JSON.parse(await readFile("site/feed-audit.json"));
+  const currentAudit = await readAudit("site/feed-audit.json");
   const result = await executeAuthorizedRecovery(context, manifest, checkpoint, { mode, currentAudit,
     persist: value => writeJsonAtomic("repair/checkpoint.json", value) });
   console.log(JSON.stringify({ status: result.status, attempted: result.attempted, succeeded: result.succeeded, remaining: result.remaining, httpAttempts: result.httpAttempts }));

@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import { applyJevRelevance, buildJevRequest, callJevApi, decideJevRelevance, loadRelevanceRubric, loadSentimentRubric, normalizeJevCache, sentimentScoreFromProbabilities } from "../src/jev-relevance.js";
+import { readAudit } from "../src/audit-state.js";
 import { generateFeed } from "../src/index.js";
 import { buildJsonSummary, buildRss } from "../src/outputs.js";
 import { SENTIMENT_VALUES, setCoverageContext } from "../src/summaries.js";
@@ -200,7 +201,7 @@ test("audit cache normalizes safe fields and survives a complete generator round
     let calls = 0;
     const options = { sources: [], now, ...paths, jevOptions: { mode: "enforce", callJev: async () => { calls++; return answer(); } } };
     await generateFeed(options);
-    const first = JSON.parse(await readFile(paths.auditJsonOutputPath, "utf8"));
+    const first = await readAudit(paths.auditJsonOutputPath);
     const key = Object.keys(first.crawlState.jevCache)[0];
     assert.ok(key);
     first.crawlState.jevCache[key].secret = "SECRET CACHE VALUE";
@@ -210,7 +211,7 @@ test("audit cache normalizes safe fields and survives a complete generator round
     await writeFile(paths.auditJsonOutputPath, JSON.stringify(first));
     await generateFeed(options);
     assert.equal(calls, 1);
-    const audit = JSON.parse(await readFile(paths.auditJsonOutputPath, "utf8"));
+    const audit = await readAudit(paths.auditJsonOutputPath);
     const published = JSON.parse(await readFile(paths.jsonOutputPath, "utf8"));
     assert.equal(published.items[0].sentiment, "positive");
     assert.equal(published.items[0].relevant, true);
