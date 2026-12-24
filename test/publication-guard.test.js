@@ -93,7 +93,8 @@ test("a split publication seeds its cache file and refuses a missing, older or c
   assert.deepEqual(await seedPublication({ siteDir, baselineDir, fetchImpl: fakeFetch(bundle) }), { seededFiles: 10 });
   assert.equal(await readFile(path.join(siteDir, "crawl-cache.json"), "utf8"), bundle["crawl-cache.json"]);
   assert.deepEqual(await verifyPublicationUnchanged({ baselineDir, fetchImpl: fakeFetch(bundle) }), { verifiedFiles: 10 });
-  const changed = { ...bundle, "crawl-cache.json": `${bundle["crawl-cache.json"]}\n` };
+  const repaired = encoded({ answer: { include: 1 }, another: { include: 0 } });
+  const changed = { ...bundle, "feed-audit.json": repaired.audit, "crawl-cache.json": repaired.cache };
   await assert.rejects(verifyPublicationUnchanged({ baselineDir, fetchImpl: fakeFetch(changed) }), /publication_live_changed_before_deploy/);
 });
 
