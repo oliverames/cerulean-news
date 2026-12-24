@@ -215,6 +215,9 @@ jobs:
         if: steps.mode.outputs.full != 'true'
         run: node scripts/build-monthly-reports.js site
 
+      - name: Check file sizes against the Cloudflare Pages limit
+        run: node scripts/publication-guard.js sizes
+
       - name: Verify current source and unchanged live seed before deploy
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,6 @@
 import { normalizeJevBaseline } from "./jev-relevance.js";
 import { writeText } from "./fsx.js";
+import { writeAudit } from "./audit-state.js";
 import {
   cleanStorySnippet,
   cleanText,
@@ -438,8 +439,5 @@ export async function writeOutput(
 ) {
   await writeText(rssOutputPath, rss);
   await writeText(jsonOutputPath, `${JSON.stringify(jsonSummary, null, 2)}\n`);
-  await writeText(
-    auditJsonOutputPath,
-    `${JSON.stringify(auditJsonSummary)}\n`,
-  );
+  await writeAudit(auditJsonOutputPath, auditJsonSummary);
 }

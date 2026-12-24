@@ -82,20 +82,8 @@ jobs:
       - name: Seed complete live publication
         run: |
           set -euo pipefail
-          mkdir -p repair/base site
-          for name in feed-audit.json feed.json feed.rss digest.json digest.html storylines.json calendar.json calendar.ics alerts.json; do
-            curl -fsSL --compressed --retry 2 --max-time 60 "https://bluenews-7g0.pages.dev/$name" -o "repair/base/$name"
-            cp "repair/base/$name" "site/$name"
-          done
-          jq -e '.audit == true and (.items | type == "array") and (.sources | type == "array") and (.crawlState | type == "object")' site/feed-audit.json > /dev/null
-          jq -e '.items | type == "array"' site/feed.json > /dev/null
-          jq -e '(.sections | type == "array") and (.html | type == "string") and (.text | type == "string")' site/digest.json > /dev/null
-          jq -e '.storylines | type == "array"' site/storylines.json > /dev/null
-          jq -e '.events | type == "array"' site/calendar.json > /dev/null
-          jq -e '(.count | type == "number") and (.html | type == "string") and (.text | type == "string")' site/alerts.json > /dev/null
-          grep -q '</rss>' site/feed.rss
-          grep -qi '</html>' site/digest.html
-          grep -q 'END:VCALENDAR' site/calendar.ics
+          mkdir -p repair
+          node scripts/publication-guard.js seed
 
       - name: Materialize existing editorial reference library
         env:
@@ -127,7 +115,7 @@ jobs:
           JEV_ENFORCE_AFTER: ${{ vars.JEV_ENFORCE_AFTER }}
         run: |
           set -euo pipefail
-          cp site/feed-audit.json repair/frozen-feed-audit.json
+          node scripts/join-audit.js site/feed-audit.json repair/frozen-feed-audit.json
           node scripts/sentiment-repair.js manifest --audit repair/frozen-feed-audit.json --manifest repair/manifest.json
 
       - name: Save frozen hashes and public archive
@@ -203,10 +191,11 @@ jobs:
           set -euo pipefail
           jq -e '.status == "batch_complete" and .attempted == .succeeded and .succeeded > 0 and (.entries | all(.status == "succeeded"))' repair/checkpoint.json > /dev/null
           node scripts/sentiment-repair.js apply --audit repair/freeze/frozen-feed-audit.json --current-audit site/feed-audit.json --manifest repair/freeze/manifest.json --checkpoint repair/checkpoint.json --output-audit repair/feed-audit.json
-          cmp site/feed-audit.json repair/feed-audit.json
+          node scripts/join-audit.js site/feed-audit.json repair/live-feed-audit.json
+          cmp repair/live-feed-audit.json repair/feed-audit.json
           node scripts/publish-sentiment-repair.js --site site --updated-audit repair/feed-audit.json --receipt repair/publication.json
-          for name in feed-audit.json feed.json feed.rss digest.json digest.html storylines.json calendar.json calendar.ics alerts.json; do
-            cmp "repair/base/$name" "site/$name"
+          for file in publication-seed/*; do
+            cmp "$file" "site/${file##*/}"
           done
           node scripts/verify-sentiment-readback.js
 
@@ -241,11 +230,8 @@ jobs:
         if: success() && (inputs.mode == 'drain' || inputs.mode == 'salvage' || inputs.mode == 'continue' || inputs.mode == 'retry')
         run: |
           set -euo pipefail
-          mkdir -p repair/current
-          for name in feed-audit.json feed.json feed.rss digest.json digest.html storylines.json calendar.json calendar.ics alerts.json; do
-            curl -fsSL --compressed --retry 2 --max-time 60 "https://bluenews-7g0.pages.dev/$name" -o "repair/current/$name"
-            cmp "repair/base/$name" "repair/current/$name"
-          done
+          node scripts/publication-guard.js sizes
+          node scripts/publication-guard.js unchanged
 
       - name: Publish verified sentiment repairs to existing Pages project
         if: success() && (inputs.mode == 'drain' || inputs.mode == 'salvage' || inputs.mode == 'continue' || inputs.mode == 'retry')

@@ -1,4 +1,5 @@
 import { readText } from "./fsx.js";
+import { CrawlCacheError, readCrawlCaches } from "./audit-state.js";
 import { normalizeJevCache, normalizeJevBaseline } from "./jev-relevance.js";
 import { normalizeJevExampleState } from "./jev-freeze.js";
 import { normalizeJevStoryKeys } from "./jev-cache-keys.js";
@@ -168,7 +169,8 @@ export async function loadPreviousState(...jsonOutputPaths) {
           );
         }
       }
-      crawlState = normalizeCrawlState(parsed?.crawlState || {});
+      const { crawlState: savedCrawlState } = await readCrawlCaches(jsonOutputPath, parsed);
+      crawlState = normalizeCrawlState(savedCrawlState || {});
       for (const item of parsed.items) {
         if (!item.link) {
           continue;
@@ -259,7 +261,8 @@ export async function loadPreviousState(...jsonOutputPaths) {
       }
       loadedPath = jsonOutputPath;
       break;
-    } catch {
+    } catch (error) {
+      if (error instanceof CrawlCacheError) throw error;
       // Try the next path, if any. The public feed path is kept as a
       // migration fallback for older deployments that predate feed-audit.json.
     }

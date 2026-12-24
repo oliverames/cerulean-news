@@ -6,16 +6,17 @@ import path from "node:path";
 import { LIVE_ARTIFACTS } from "../scripts/publish-sentiment-repair.js";
 import { verifySentimentReadback } from "../scripts/verify-sentiment-readback.js";
 
+const contents = name => name === "feed-audit.json" ? "{}" : name;
 async function withSite(run) {
   const siteDir = await mkdtemp(path.join(os.tmpdir(), "sentiment-readback-"));
-  try { for (const name of LIVE_ARTIFACTS) await writeFile(path.join(siteDir, name), name); await run(siteDir); }
+  try { for (const name of LIVE_ARTIFACTS) await writeFile(path.join(siteDir, name), contents(name)); await run(siteDir); }
   finally { await rm(siteDir, { recursive: true, force: true }); }
 }
 test("stale publication reads wait then verify all nine exact files", () => withSite(async siteDir => {
   let calls = 0, waits = 0;
   const result = await verifySentimentReadback({ siteDir, wait: async () => { waits++; }, fetchImpl: async url => {
     const name = new URL(url).pathname.slice(1); calls++;
-    return new Response(calls === 1 ? "stale" : name);
+    return new Response(calls === 1 ? "stale" : contents(name));
   } });
   assert.deepEqual(result, { verifiedFiles: 9, readbackAttempt: 2 });
   assert.equal(calls, 18); assert.equal(waits, 1);

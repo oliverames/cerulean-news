@@ -1,5 +1,6 @@
 feed.json
 feed.rss
 feed-audit.json
+crawl-cache.json
 .nojekyll
 share-card.html

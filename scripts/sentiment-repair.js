@@ -4,6 +4,7 @@ import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPreviousState } from "../src/archive.js";
+import { readAudit, readCrawlCaches } from "../src/audit-state.js";
 import { applyHumanRejections, loadAlignmentProfile } from "../src/jev-alignment.js";
 import { loadReferenceExamples } from "../src/jev-examples.js";
 import { freezeReferenceText } from "../src/jev-freeze.js";
@@ -62,7 +63,7 @@ function protectedSnapshot(audit, targets) {
 export async function buildRepairContext({ auditPath, env = process.env, rubric, sentimentRubric, alignment, referenceExamples } = {}) {
   const raw = await readFile(auditPath, "utf8");
   let audit;
-  try { audit = JSON.parse(raw); } catch { fail("invalid_audit"); }
+  try { audit = await readCrawlCaches(auditPath, JSON.parse(raw)); } catch { fail("invalid_audit"); }
   if (!Array.isArray(audit?.items) || !audit.items.length || !audit.crawlState?.jevCache || !parseDate(audit.generatedAt)) fail("invalid_audit");
   const ids = audit.items.map(articleIdentity);
   if (new Set(ids).size !== ids.length) fail("duplicate_article_identity");
@@ -350,7 +351,7 @@ async function main() {
   catch (error) { if (command !== "execute" || error.code !== "ENOENT") fail("checkpoint_unavailable"); }
   if (command === "execute") {
     if (!process.env.TYPESAFE_API_KEY?.trim()) fail("credentials_missing");
-    const currentAudit = options["current-audit"] ? JSON.parse(await readFile(options["current-audit"], "utf8")) : context.audit;
+    const currentAudit = options["current-audit"] ? await readAudit(options["current-audit"]) : context.audit;
     checkpoint = await executeRepairBatch(context, manifest, { checkpoint, checkpointPath: options.checkpoint, currentAudit,
       batchSize: options["batch-size"] == null ? 25 : Number(options["batch-size"]) });
     console.log(JSON.stringify({ status: checkpoint.status, attempted: checkpoint.attempted, succeeded: checkpoint.succeeded, remaining: checkpoint.remaining }));
@@ -358,7 +359,7 @@ async function main() {
     return;
   }
   if (!options["output-audit"]) fail("output_audit_required");
-  const current = options["current-audit"] ? JSON.parse(await readFile(options["current-audit"], "utf8")) : context.audit;
+  const current = options["current-audit"] ? await readAudit(options["current-audit"]) : context.audit;
   const updated = applyRepairCheckpoint(context, manifest, checkpoint, current);
   await writeJsonAtomic(options["output-audit"], updated);
   console.log(JSON.stringify({ status: "applied", succeeded: checkpoint.succeeded, remaining: checkpoint.remaining, outputHash: hash(updated) }));
