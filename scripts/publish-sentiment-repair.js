@@ -71,8 +71,7 @@ export function validatePublicationAudit(original, updated, manifest) {
     assert.match(target.storyKey || "", /^[a-f0-9]{12}$/, "invalid target story key");
     assert.ok(!keys.has(target.key), "duplicate target cache key");
     keys.add(target.key);
-    assert.ok(!target.historicalOnly || manifest.purpose === "saved-context-reconciliation", "historical evidence requires reconciliation purpose");
-    assert.ok(Array.isArray(target.aliases) && (target.aliases.length || target.historicalOnly === true), "target aliases are required");
+    assert.ok(Array.isArray(target.aliases) && target.aliases.length, "target aliases are required");
     for (const alias of target.aliases) {
       assert.match(alias.articleId || "", /^[a-f0-9]{64}$/, "invalid target article identity");
       assert.ok(!targetIds.has(alias.articleId), "duplicate target article identity");
@@ -113,10 +112,7 @@ export function validatePublicationAudit(original, updated, manifest) {
       for (const alias of target.aliases) {
         const oldItem = originals.get(alias.articleId);
         const newItem = updates.get(alias.articleId);
-        if (target.historicalOnly) {
-          assert.equal(manifest.purpose, "saved-context-reconciliation", "historical preservation requires explicit reconciliation");
-          same(oldItem, newItem, "historical-only evidence must not change an article");
-        } else if (alias.feedbackSentiment || !shouldScoreSentiment(oldItem)) {
+        if (alias.feedbackSentiment || !shouldScoreSentiment(oldItem)) {
           same(oldItem, newItem, "an ineligible or human-scored target must remain unchanged");
         } else {
           if (after.sentimentConfidence >= SENTIMENT_CONFIDENCE_THRESHOLD) {

@@ -39,18 +39,36 @@ export function validateRepairLineage({ current, freeze, runs, checkpointId = ""
   }).sort((left, right) => right.run_number - left.run_number);
   const latest = lineage[0];
   if (unresolvedRuns.some(run => sameWorkflow(run) && run.run_number < current.run_number &&
-      !( ["recover", "salvage"].includes(mode) && run.id === latest?.id && String(run.id) === checkpointId))) fail("unresolved_inference_across_freezes_no_replay");
+      !(mode === "recover" && run.id === latest?.id && String(run.id) === checkpointId))) fail("unresolved_inference_across_freezes_no_replay");
   if (!latest) {
-    if (["recover", "salvage"].includes(mode)) fail("recovery_requires_prior_attempt");
+    if (mode === "recover") fail("recovery_requires_prior_attempt");
     if (checkpointId) fail("unexpected_checkpoint");
     return { priorDrain: null };
   }
   if (String(latest.id) !== checkpointId) fail("latest_checkpoint_required");
   if ((latest.head_sha !== current.head_sha && !(sourceCompatible && compatiblePriorSources.includes(latest.head_sha))) || latest.run_attempt !== 1 || latest.status !== "completed") fail("prior_drain_unresolved_no_replay");
-  if (["recover", "salvage"].includes(mode)) {
+  if (mode === "recover") {
     if (!/^Sentiment (?:drain|continue|retry) /.test(latest.display_title) || latest.conclusion !== "failure") fail("recovery_requires_failed_drain");
   } else if (latest.conclusion !== "success") fail("prior_drain_unresolved_no_replay");
   return { priorDrain: latest.id };
+}
+
+// A drain, continue or retry attempt that did not finish cleanly is unresolved when it may have sent
+// inference requests and no later verified recovery reconciled it. A run cancelled before any job
+// started (GitHub keeps no job records for it) cannot have sent a request.
+export function isUnresolvedAttempt(run, jobs, recoveries = []) {
+  if (Array.isArray(jobs?.jobs) && jobs.jobs.length === 0 && jobs.total_count === 0 &&
+      run.status === "completed" && run.conclusion === "cancelled" && run.run_attempt === 1) return false;
+  if (!Array.isArray(jobs?.jobs) || !jobs.jobs.length || jobs.total_count > 100 ||
+      jobs.jobs.some(job => !Array.isArray(job.steps) || !job.steps.length)) fail("incomplete_prior_attempt_evidence");
+  const inferenceSteps = jobs.jobs.flatMap(job => job.steps).filter(step => ["Execute at most 25 frozen sentiment requests", "Execute authorized bounded continuation"].includes(step.name));
+  if (!inferenceSteps.length) fail("incomplete_prior_attempt_evidence");
+  const reconciled = recoveries.some(recovery => {
+    const match = /^Sentiment (?:recover|salvage) freeze=([1-9][0-9]*) checkpoint=([1-9][0-9]*)$/.exec(recovery.display_title);
+    const original = /^Sentiment (?:drain|continue|retry) freeze=([1-9][0-9]*) /.exec(run.display_title);
+    return match?.[2] === String(run.id) && match[1] === original?.[1] && recovery.run_number > run.run_number;
+  });
+  return !reconciled && (run.run_attempt !== 1 || inferenceSteps.some(step => step.conclusion !== "skipped" && (step.started_at || step.status === "completed")));
 }
 
 async function main() {
@@ -91,20 +109,10 @@ async function main() {
   for (const run of runs.filter(run => sameWorkflow(run) && run.run_number < current.run_number &&
     /^Sentiment (?:drain|continue|retry) freeze=[1-9][0-9]* checkpoint=(none|[1-9][0-9]*)$/.test(run.display_title || "") &&
     (run.conclusion !== "success" || run.run_attempt !== 1))) {
-    const jobs = await get(`runs/${run.id}/jobs?per_page=100`);
-    if (!Array.isArray(jobs.jobs) || !jobs.jobs.length || jobs.total_count > 100 ||
-        jobs.jobs.some(job => !Array.isArray(job.steps) || !job.steps.length)) fail("incomplete_prior_attempt_evidence");
-    const inferenceSteps = jobs.jobs.flatMap(job => job.steps || []).filter(step => ["Execute at most 25 frozen sentiment requests", "Execute authorized bounded continuation"].includes(step.name));
-    if (!inferenceSteps.length) fail("incomplete_prior_attempt_evidence");
-    const reconciled = recoveries.some(recovery => {
-      const match = /^Sentiment (?:recover|salvage) freeze=([1-9][0-9]*) checkpoint=([1-9][0-9]*)$/.exec(recovery.display_title);
-      const original = /^Sentiment (?:drain|continue|retry) freeze=([1-9][0-9]*) /.exec(run.display_title);
-      return match[2] === String(run.id) && match[1] === original?.[1] && recovery.run_number > run.run_number;
-    });
-    if (!reconciled && (run.run_attempt !== 1 || inferenceSteps.some(step => step.conclusion !== "skipped" && (step.started_at || step.status === "completed")))) unresolvedRuns.push(run);
+    if (isUnresolvedAttempt(run, await get(`runs/${run.id}/jobs?per_page=100`), recoveries)) unresolvedRuns.push(run);
   }
   const mode = env.REPAIR_MODE || "drain";
-  if (!["drain", "recover", "salvage", "continue", "retry"].includes(mode)) fail("invalid_lineage_mode");
+  if (!["drain", "recover"].includes(mode)) fail("invalid_lineage_mode");
   const result = validateRepairLineage({ current, freeze, runs, checkpointId: env.CHECKPOINT_RUN_ID || "", unresolvedRuns, mode, sourceCompatible, compatiblePriorSources });
   console.log(`Verified frozen run ${freeze.id}; previous drain ${result.priorDrain || "none"}; rerun/replay disabled.`);
 }
