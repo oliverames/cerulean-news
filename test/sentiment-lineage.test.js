@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateRepairLineage, compatibleSourceTrees, isVerifiedRecovery } from "../scripts/sentiment-lineage.js";
+import { validateRepairLineage, compatibleSourceTrees, isVerifiedRecovery, isUnresolvedAttempt } from "../scripts/sentiment-lineage.js";
 
 const base = { path: ".github/workflows/sentiment-repair.yml", event: "workflow_dispatch", head_branch: "main", head_sha: "a".repeat(40), run_attempt: 1 };
 const freeze = { ...base, id: 10, run_number: 1, status: "completed", conclusion: "success", display_title: "Sentiment manifest freeze=new checkpoint=none" };
@@ -57,9 +57,7 @@ test("successful recovery evidence requires skipped inference and completed veri
   assert.equal(isVerifiedRecovery({ ...recovery, head_sha: "b".repeat(40) }, jobs, current), false);
   assert.equal(isVerifiedRecovery(recovery, { ...jobs, jobs: [{ steps: jobs.jobs[0].steps.map(step => ({ ...step, conclusion: "success" })) }] }, current), false);
 });
-test("authorized salvage accepts its latest failure and requires complete no-inference publication evidence", () => {
-  const failed = { ...prior, conclusion: "failure" };
-  assert.deepEqual(validate({ mode: "salvage", runs: [failed], checkpointId: "20", unresolvedRuns: [failed] }), { priorDrain: 20 });
+test("historical salvage runs still count as recoveries only with complete no-inference publication evidence", () => {
   const salvage = { ...prior, display_title: "Sentiment salvage freeze=10 checkpoint=19" };
   const names = ["Prepare authorized salvage checkpoint", "Save inference checkpoint before publication", "Publish verified sentiment repairs to existing Pages project", "Read back exact published generated files"];
   const jobs = { total_count: 1, jobs: [{ steps: [
@@ -69,4 +67,14 @@ test("authorized salvage accepts its latest failure and requires complete no-inf
   ] }] };
   assert.ok(isVerifiedRecovery(salvage, jobs, current));
   assert.equal(isVerifiedRecovery(salvage, { ...jobs, jobs: [{ steps: jobs.jobs[0].steps.slice(0, -1) }] }, current), false);
+});
+test("an attempt cancelled before any job started is not unresolved, but missing steps still fail closed", () => {
+  const cancelled = { ...prior, conclusion: "cancelled", display_title: "Sentiment continue freeze=10 checkpoint=19" };
+  assert.equal(isUnresolvedAttempt(cancelled, { total_count: 0, jobs: [] }), false);
+  assert.throws(() => isUnresolvedAttempt({ ...cancelled, conclusion: "failure" }, { total_count: 0, jobs: [] }), /incomplete_prior_attempt_evidence/);
+  assert.throws(() => isUnresolvedAttempt(cancelled, { total_count: 1, jobs: [{ steps: [] }] }), /incomplete_prior_attempt_evidence/);
+  const started = { total_count: 1, jobs: [{ steps: [{ name: "Execute authorized bounded continuation", status: "completed", conclusion: "cancelled", started_at: "2026-10-08T19:31:00Z" }] }] };
+  assert.equal(isUnresolvedAttempt(cancelled, started), true);
+  const recovery = { ...prior, run_number: 4, display_title: "Sentiment recover freeze=10 checkpoint=20" };
+  assert.equal(isUnresolvedAttempt({ ...cancelled, id: 20 }, started, [recovery]), false);
 });
