@@ -5,5 +5,10 @@
   "description": "Relays the fetches Google refuses from Cloudflare's IP range.",
   "dependencies": {
     "google-news-url-decoder": "^1.2.2"
+  },
+  "overrides": {
+    "google-news-url-decoder": {
+      "node-html-parser": "^9.1.0"
+    }
   }
 }
